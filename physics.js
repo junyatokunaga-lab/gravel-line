@@ -132,7 +132,8 @@ window.GRAVEL_PHYSICS = (() => {
 
     let throttle = clamp(input.throttle || 0, 0, 1);
     let brake = clamp(input.brake || 0, 0, 1);
-    const handbrake = !!input.handbrake;
+    const driftKick = !!input.driftKick;
+    const driftHold = !!input.driftHold;
 
     // Accessibility: Auto-Brake Assist (Spec Section 11)
     if (car.isPlayer && settings.autoBrake && car.grounded) {
@@ -146,8 +147,8 @@ window.GRAVEL_PHYSICS = (() => {
 
     car.throttle = throttle;
     car.brake = brake;
-    car.handbrake = handbrake;
-    car.braking = brake > 0.15 || handbrake;
+    car.handbrake = driftKick || driftHold;
+    car.braking = brake > 0.15 || driftKick;
 
     // Scandinavian Flick detector (Spec Section 5: 逆に振ってから切る)
     const steerDelta = car.steerInput - car.prevSteer;
@@ -352,8 +353,9 @@ window.GRAVEL_PHYSICS = (() => {
         }
       }
 
-      if (handbrake && Math.abs(vFwd) > 1.0) {
-        fwdAcc -= Math.sign(vFwd) * (8.0 + surf.grip * 5.0);
+      if (driftKick && Math.abs(vFwd) > 1.0) {
+        // Brief weight-transfer scrub on double-tap kick without killing corner exit speed
+        fwdAcc -= Math.sign(vFwd) * (2.6 + surf.grip * 1.8);
       }
 
       // Rolling resistance + aerodynamic drag
@@ -378,12 +380,17 @@ window.GRAVEL_PHYSICS = (() => {
       const highSpeedDamp = 1.0 / (1.0 + speed * 0.015);
       const baseTurn = 2.65 * veh.turnRate * (0.58 + 0.42 * effGrip) * highSpeedDamp;
 
-      // Drift triggers: handbrake, brake-turn weight transfer, FR throttle oversteer
+      // Drift triggers: L/R double-tap kick & hold, brake-turn weight transfer, FR throttle oversteer
       let driftMult = 1.0;
       let lateralGripFactor = 1.0;
-      if (handbrake && speed > 8) {
-        driftMult = 1.62 * veh.driftBias;
-        lateralGripFactor = 0.36;
+      if (driftKick && speed > 8) {
+        driftMult = 1.68 * veh.driftBias;
+        lateralGripFactor = 0.33;
+      } else if (driftHold && speed > 8) {
+        // Sustain crisp 20-35° rally power-slide without unintended spin-out
+        const overGuard = slipAngleDeg > 32 ? clamp((slipAngleDeg - 32) / 14, 0, 1) : 0;
+        driftMult = lerp(1.28 * veh.driftBias, 0.88, overGuard);
+        lateralGripFactor = lerp(0.47, 0.82, overGuard);
       } else if (brake > 0.18 && Math.abs(car.steerInput) > 0.2 && speed > 12) {
         // Light brake + steer initiates drift cleanly
         driftMult = 1.32 * veh.driftBias;

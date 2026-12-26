@@ -693,6 +693,7 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: center;
+  touch-action: none;
 }
 .touch-btn:active { background: rgba(245, 158, 11, 0.88); color: #111; }
 

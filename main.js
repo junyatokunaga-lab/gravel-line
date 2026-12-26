@@ -112,13 +112,102 @@
     attractTime: 0
   };
 
-  // ==================== INPUT MANAGER (Keyboard + Gamepad + Touch) ====================
+  // ==================== INPUT MANAGER (Keyboard + Gamepad + Touch + L/R Double-Tap Drift) ====================
   const keysDown = new Set();
-  const touchState = { left: false, right: false, gas: false, brk: false, hb: false };
+  const touchState = { left: false, right: false, gas: false, brk: false };
   let remapAction = null;
   let p1ShiftUpQueued = false, p1ShiftDownQueued = false;
   let p2ShiftUpQueued = false, p2ShiftDownQueued = false;
   let prevGpButtons = {};
+
+  function createDoubleTapDrift() {
+    return {
+      lastTapDir: 0,
+      lastDownTime: 0,
+      lastUpTime: 0,
+      prevDir: 0,
+      activeDir: 0,
+      kickUntil: 0,
+      releaseGraceUntil: 0
+    };
+  }
+  const p1Drift = createDoubleTapDrift();
+  const p2Drift = createDoubleTapDrift();
+
+  function resetDoubleTapDrift(dtState) {
+    dtState.lastTapDir = 0;
+    dtState.lastDownTime = 0;
+    dtState.lastUpTime = 0;
+    dtState.prevDir = 0;
+    dtState.activeDir = 0;
+    dtState.kickUntil = 0;
+    dtState.releaseGraceUntil = 0;
+  }
+
+  // Event-driven tap detector (zero missed taps between frames!)
+  function registerSteerTapDown(dtState, dir, nowMs) {
+    if (dir === 0) return;
+    const sinceDown = nowMs - dtState.lastDownTime;
+    const sinceUp = nowMs - dtState.lastUpTime;
+    const wasQuickTap = dtState.lastUpTime >= dtState.lastDownTime && (dtState.lastUpTime - dtState.lastDownTime) <= 380;
+    const isDoubleTap = dir === dtState.lastTapDir && (
+      sinceDown <= 420 || (wasQuickTap && sinceUp <= 320)
+    );
+    if (isDoubleTap) {
+      dtState.activeDir = dir;
+      dtState.kickUntil = nowMs + 260;
+      dtState.releaseGraceUntil = nowMs + 340;
+      dtState.lastDownTime = 0;
+      dtState.lastUpTime = 0;
+    } else {
+      dtState.lastTapDir = dir;
+      dtState.lastDownTime = nowMs;
+    }
+  }
+
+  function registerSteerTapUp(dtState, dir, nowMs) {
+    if (dir === dtState.lastTapDir) {
+      dtState.lastUpTime = nowMs;
+    }
+  }
+
+  function updateDoubleTapDrift(dtState, steerVal, nowMs, isGamepad = false) {
+    const dir = steerVal < -0.45 ? -1 : (steerVal > 0.45 ? 1 : 0);
+
+    // Gamepad analog stick edge detection (keyboard & touch fire directly via events)
+    if (isGamepad) {
+      if (dir !== 0 && dir !== dtState.prevDir) registerSteerTapDown(dtState, dir, nowMs);
+      else if (dir === 0 && dtState.prevDir !== 0) registerSteerTapUp(dtState, dtState.prevDir, nowMs);
+    }
+
+    if (dtState.activeDir !== 0) {
+      if (dir === dtState.activeDir) {
+        dtState.releaseGraceUntil = nowMs + 200;
+      } else if (dir === -dtState.activeDir) {
+        if (nowMs >= dtState.kickUntil) dtState.activeDir = 0;
+      } else if (nowMs > dtState.releaseGraceUntil) {
+        dtState.activeDir = 0;
+      }
+    }
+
+    dtState.prevDir = dir;
+    return {
+      driftKick: nowMs < dtState.kickUntil,
+      driftHold: dtState.activeDir !== 0
+    };
+  }
+
+  function getKeySteerDir(code, isP2) {
+    if (isP2) {
+      if (code === D.P2_KEYS.left) return -1;
+      if (code === D.P2_KEYS.right) return 1;
+      return 0;
+    }
+    const allowWASD = state.mode !== 'versus';
+    if (code === settings.keys.left || (allowWASD && code === 'KeyA')) return -1;
+    if (code === settings.keys.right || (allowWASD && code === 'KeyD')) return 1;
+    return 0;
+  }
 
   window.addEventListener('keydown', (e) => {
     if (remapAction) {
@@ -131,7 +220,7 @@
       return;
     }
 
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
       if (state.screen === 'racing') e.preventDefault();
     }
     const wasDown = keysDown.has(e.code);
@@ -142,6 +231,14 @@
         if (state.screen === 'racing') openOptions(true);
         else if (state.screen === 'paused') closeOptions();
       } else if (state.screen === 'racing') {
+        const nowMs = performance.now();
+        const p1Dir = getKeySteerDir(e.code, false);
+        if (p1Dir !== 0) registerSteerTapDown(p1Drift, p1Dir, nowMs);
+        if (state.player2) {
+          const p2Dir = getKeySteerDir(e.code, true);
+          if (p2Dir !== 0) registerSteerTapDown(p2Drift, p2Dir, nowMs);
+        }
+
         if (e.code === settings.keys.camera) cycleCamera(state.player1);
         else if (e.code === D.P2_KEYS.camera && state.player2) cycleCamera(state.player2);
         else if (e.code === settings.keys.shiftUp) p1ShiftUpQueued = true;
@@ -156,7 +253,18 @@
     }
   });
 
-  window.addEventListener('keyup', (e) => { keysDown.delete(e.code); });
+  window.addEventListener('keyup', (e) => {
+    if (keysDown.has(e.code) && state.screen === 'racing') {
+      const nowMs = performance.now();
+      const p1Dir = getKeySteerDir(e.code, false);
+      if (p1Dir !== 0) registerSteerTapUp(p1Drift, p1Dir, nowMs);
+      if (state.player2) {
+        const p2Dir = getKeySteerDir(e.code, true);
+        if (p2Dir !== 0) registerSteerTapUp(p2Drift, p2Dir, nowMs);
+      }
+    }
+    keysDown.delete(e.code);
+  });
 
   function readGamepad() {
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -169,7 +277,6 @@
 
     const rt = gp.buttons[7] ? gp.buttons[7].value : 0;
     const lt = gp.buttons[6] ? gp.buttons[6].value : 0;
-    const hb = gp.buttons[0] ? gp.buttons[0].pressed : false; // A
     const rb = gp.buttons[5] ? gp.buttons[5].pressed : false;
     const lb = gp.buttons[4] ? gp.buttons[4].pressed : false;
     const yBtn = gp.buttons[3] ? gp.buttons[3].pressed : false;
@@ -183,10 +290,10 @@
       else if (state.screen === 'paused') closeOptions();
     }
     prevGpButtons = { rb, lb, y: yBtn, start: startBtn };
-    return { steer, throttle: rt, brake: lt, handbrake: hb };
+    return { steer, throttle: rt, brake: lt };
   }
 
-  function getPlayer1Input() {
+  function getPlayer1Input(nowMs) {
     const k = settings.keys;
     const allowWASD = state.mode !== 'versus';
     let steer = 0;
@@ -194,36 +301,36 @@
     if (keysDown.has(k.right) || (allowWASD && keysDown.has('KeyD')) || touchState.right) steer += 1;
     let throttle = (keysDown.has(k.accel) || (allowWASD && keysDown.has('KeyW')) || touchState.gas) ? 1 : 0;
     let brake = (keysDown.has(k.brake) || (allowWASD && keysDown.has('KeyS')) || touchState.brk) ? 1 : 0;
-    let handbrake = keysDown.has(k.handbrake) || touchState.hb;
 
+    let usingGpSteer = false;
     const gp = readGamepad();
     if (gp) {
-      if (Math.abs(gp.steer) > 0.01) steer = gp.steer;
+      if (Math.abs(gp.steer) > 0.01) { steer = gp.steer; usingGpSteer = true; }
       throttle = Math.max(throttle, gp.throttle);
       brake = Math.max(brake, gp.brake);
-      handbrake = handbrake || gp.handbrake;
     }
 
+    const drift = updateDoubleTapDrift(p1Drift, steer, nowMs, usingGpSteer);
     const shiftUpPressed = p1ShiftUpQueued;
     const shiftDownPressed = p1ShiftDownQueued;
     p1ShiftUpQueued = false;
     p1ShiftDownQueued = false;
-    return { steer, throttle, brake, handbrake, shiftUpPressed, shiftDownPressed };
+    return { steer, throttle, brake, driftKick: drift.driftKick, driftHold: drift.driftHold, shiftUpPressed, shiftDownPressed };
   }
 
-  function getPlayer2Input() {
+  function getPlayer2Input(nowMs) {
     const k = D.P2_KEYS;
     let steer = 0;
     if (keysDown.has(k.left)) steer -= 1;
     if (keysDown.has(k.right)) steer += 1;
     const throttle = keysDown.has(k.accel) ? 1 : 0;
     const brake = keysDown.has(k.brake) ? 1 : 0;
-    const handbrake = keysDown.has(k.handbrake);
+    const drift = updateDoubleTapDrift(p2Drift, steer, nowMs, false);
     const shiftUpPressed = p2ShiftUpQueued;
     const shiftDownPressed = p2ShiftDownQueued;
     p2ShiftUpQueued = false;
     p2ShiftDownQueued = false;
-    return { steer, throttle, brake, handbrake, shiftUpPressed, shiftDownPressed };
+    return { steer, throttle, brake, driftKick: drift.driftKick, driftHold: drift.driftHold, shiftUpPressed, shiftDownPressed };
   }
 
   // ==================== SCREEN MANAGEMENT & UI BUILDING ====================
@@ -412,23 +519,34 @@
   document.getElementById('btn-mute-toggle').addEventListener('click', toggleMute);
   document.getElementById('btn-pause-hud').addEventListener('click', () => openOptions(true));
 
-  // Touch buttons
+  // Touch buttons (Pointer Events -> event-driven double-tap drift!)
   const bindTouch = (id, key) => {
     const el = document.getElementById(id);
-    const on = (e) => { e.preventDefault(); touchState[key] = true; };
-    const off = (e) => { e.preventDefault(); touchState[key] = false; };
-    el.addEventListener('touchstart', on, { passive: false });
-    el.addEventListener('touchend', off, { passive: false });
-    el.addEventListener('touchcancel', off, { passive: false });
-    el.addEventListener('mousedown', on);
-    el.addEventListener('mouseup', off);
-    el.addEventListener('mouseleave', off);
+    if (!el) return;
+    const dir = key === 'left' ? -1 : (key === 'right' ? 1 : 0);
+    const on = (e) => {
+      e.preventDefault();
+      if (!touchState[key] && dir !== 0 && state.screen === 'racing') {
+        registerSteerTapDown(p1Drift, dir, performance.now());
+      }
+      touchState[key] = true;
+    };
+    const off = (e) => {
+      e.preventDefault();
+      if (touchState[key] && dir !== 0 && state.screen === 'racing') {
+        registerSteerTapUp(p1Drift, dir, performance.now());
+      }
+      touchState[key] = false;
+    };
+    el.addEventListener('pointerdown', on);
+    el.addEventListener('pointerup', off);
+    el.addEventListener('pointercancel', off);
+    el.addEventListener('pointerleave', off);
   };
   bindTouch('t-left', 'left');
   bindTouch('t-right', 'right');
   bindTouch('t-gas', 'gas');
   bindTouch('t-brk', 'brk');
-  bindTouch('t-hb', 'hb');
 
   // ==================== OPTIONS / PAUSE / LIVE TUNING ====================
   function syncOptionsUI() {
@@ -448,8 +566,9 @@
 
   function renderKeymapUI() {
     const labels = {
-      left: 'ステアリング左', right: 'ステアリング右', accel: 'アクセル', brake: 'ブレーキ',
-      handbrake: 'サイドブレーキ', shiftUp: 'シフトアップ (MT)', shiftDown: 'シフトダウン (MT)',
+      left: 'ステアリング左 (2回連打: 左ドリフト)', right: 'ステアリング右 (2回連打: 右ドリフト)',
+      accel: 'アクセル', brake: 'ブレーキ',
+      shiftUp: 'シフトアップ (MT)', shiftDown: 'シフトダウン (MT)',
       camera: '視点切替', pause: 'ポーズ'
     };
     const wrap = document.getElementById('keymap-list');
@@ -699,6 +818,8 @@
 
     state.coDriver = P.createCoDriver(state.track);
     state.coDriver.reset(startS);
+    resetDoubleTapDrift(p1Drift);
+    resetDoubleTapDrift(p2Drift);
 
     state.racePhase = 'countdown';
     state.countdownTimer = 3.2;
@@ -1315,6 +1436,9 @@
       physAccum += frameDt;
       const events = [];
       const diffMult = D.DIFFICULTY[state.difficulty].speedMult;
+      const frameP1 = getPlayer1Input(now);
+      const frameP2 = state.player2 ? getPlayer2Input(now) : null;
+      let firstSubstep = true;
 
       while (physAccum >= FIXED_DT) {
         physAccum -= FIXED_DT;
@@ -1348,14 +1472,16 @@
 
           // Step Player 1
           const p1In = state.racePhase === 'coasting'
-            ? { steer: getPlayer1Input().steer, throttle: 0, brake: 0.15, handbrake: false }
-            : getPlayer1Input();
+            ? { steer: frameP1.steer, throttle: 0, brake: 0.15, driftKick: false, driftHold: false }
+            : (firstSubstep ? frameP1 : { ...frameP1, shiftUpPressed: false, shiftDownPressed: false });
           P.stepCarPhysics(state.player1, p1In, state.track, FIXED_DT, settings, events);
 
           // Step Player 2 (2P Split-Screen)
-          if (state.player2) {
-            P.stepCarPhysics(state.player2, getPlayer2Input(), state.track, FIXED_DT, settings, null);
+          if (state.player2 && frameP2) {
+            const p2In = firstSubstep ? frameP2 : { ...frameP2, shiftUpPressed: false, shiftDownPressed: false };
+            P.stepCarPhysics(state.player2, p2In, state.track, FIXED_DT, settings, null);
           }
+          firstSubstep = false;
 
           // Step 14 AI Rivals (Arcade)
           if (state.mode === 'arcade') {
@@ -1409,9 +1535,8 @@
           }
         } else {
           // During countdown, allow revving engine slightly on throttle!
-          const p1In = getPlayer1Input();
-          state.player1.throttle = p1In.throttle;
-          state.player1.rpm = 1600 + p1In.throttle * 4600;
+          state.player1.throttle = frameP1.throttle;
+          state.player1.rpm = 1600 + frameP1.throttle * 4600;
         }
       }
 

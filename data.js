@@ -346,13 +346,12 @@ window.GRAVEL_DATA = (() => {
     }
   ];
 
-  // Default Key Bindings (Spec Section 4)
+  // Default Key Bindings (Left/Right double-tap initiates drift)
   const DEFAULT_KEYS = {
     left: 'ArrowLeft',
     right: 'ArrowRight',
     accel: 'ArrowUp',
     brake: 'ArrowDown',
-    handbrake: 'Space',
     shiftUp: 'KeyX',
     shiftDown: 'KeyZ',
     camera: 'KeyC',
@@ -365,7 +364,6 @@ window.GRAVEL_DATA = (() => {
     right: 'KeyD',
     accel: 'KeyW',
     brake: 'KeyS',
-    handbrake: 'ShiftLeft',
     shiftUp: 'KeyE',
     shiftDown: 'KeyQ',
     camera: 'KeyV'
