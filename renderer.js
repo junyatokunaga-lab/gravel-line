@@ -252,10 +252,11 @@ window.GRAVEL_RENDERER = (() => {
     return canvas;
   }
 
-  // Geometry builder helper for batching colored triangles with normals
+  // Geometry builder helper for batching colored triangles with normals & optional material/UV
   class MeshBuilder {
-    constructor(textured = false) {
+    constructor(textured = false, hasMat = false) {
       this.textured = textured;
+      this.hasMat = hasMat;
       this.pos = [];
       this.norm = [];
       this.col = [];
@@ -272,26 +273,112 @@ window.GRAVEL_RENDERER = (() => {
       this.pos.push(ax, ay, az, bx, by, bz, cx, cy, cz);
       this.norm.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
       this.col.push(r, g, b, r, g, b, r, g, b);
-      if (this.textured) this.uv.push(ua, va, ub, vb, uc, vc);
+      if (this.textured || this.hasMat) this.uv.push(ua, va, ub, vb, uc, vc);
+    }
+    addTriN(ax, ay, az, nax, nay, naz, bx, by, bz, nbx, nby, nbz, cx, cy, cz, ncx, ncy, ncz, r, g, b, m0 = 0.85, m1 = 0.5) {
+      this.pos.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+      this.norm.push(nax, nay, naz, nbx, nby, nbz, ncx, ncy, ncz);
+      this.col.push(r, g, b, r, g, b, r, g, b);
+      if (this.textured || this.hasMat) this.uv.push(m0, m1, m0, m1, m0, m1);
     }
     addQuad(ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, r, g, b, u0 = 0, v0 = 0, u1 = 1, v1 = 1) {
-      // A-B-C and A-C-D
-      this.addTri(ax, ay, az, bx, by, bz, cx, cy, cz, r, g, b, u0, v0, u1, v0, u1, v1);
-      this.addTri(ax, ay, az, cx, cy, cz, dx, dy, dz, r, g, b, u0, v0, u1, v1, u0, v1);
+      if (this.hasMat && !this.textured) {
+        // When hasMat=true, u0=gloss, v0=metallic for all 4 corners
+        this.addTri(ax, ay, az, bx, by, bz, cx, cy, cz, r, g, b, u0, v0, u0, v0, u0, v0);
+        this.addTri(ax, ay, az, cx, cy, cz, dx, dy, dz, r, g, b, u0, v0, u0, v0, u0, v0);
+      } else {
+        this.addTri(ax, ay, az, bx, by, bz, cx, cy, cz, r, g, b, u0, v0, u1, v0, u1, v1);
+        this.addTri(ax, ay, az, cx, cy, cz, dx, dy, dz, r, g, b, u0, v0, u1, v1, u0, v1);
+      }
     }
-    addBox(cx, cy, cz, sx, sy, sz, r, g, b, yaw = 0) {
+    // Smooth-shaded 2D vertex grid (rows x cols) for realistic curved automotive panels!
+    // grid[row][col] = { p:[x,y,z], c:[r,g,b] (optional), m:[gloss,metal] (optional) }
+    addSmoothGrid(grid, defCol, defMat = [0.90, 0.55], flip = false) {
+      const rows = grid.length;
+      const cols = grid[0].length;
+      const norms = Array.from({ length: rows }, () => Array.from({ length: cols }, () => [0, 0, 0]));
+
+      const accumTri = (r0, c0, r1, c1, r2, c2) => {
+        const a = grid[r0][c0].p, b = grid[r1][c1].p, c = grid[r2][c2].p;
+        const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+        const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+        const nx = uy * vz - uz * vy;
+        const ny = uz * vx - ux * vz;
+        const nz = ux * vy - uy * vx;
+        norms[r0][c0][0] += nx; norms[r0][c0][1] += ny; norms[r0][c0][2] += nz;
+        norms[r1][c1][0] += nx; norms[r1][c1][1] += ny; norms[r1][c1][2] += nz;
+        norms[r2][c2][0] += nx; norms[r2][c2][1] += ny; norms[r2][c2][2] += nz;
+      };
+
+      for (let r = 0; r < rows - 1; r++) {
+        for (let c = 0; c < cols - 1; c++) {
+          if (!flip) {
+            accumTri(r, c, r, c + 1, r + 1, c + 1);
+            accumTri(r, c, r + 1, c + 1, r + 1, c);
+          } else {
+            accumTri(r, c, r + 1, c + 1, r, c + 1);
+            accumTri(r, c, r + 1, c, r + 1, c + 1);
+          }
+        }
+      }
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const n = norms[r][c];
+          const l = Math.hypot(n[0], n[1], n[2]) || 1;
+          n[0] /= l; n[1] /= l; n[2] /= l;
+        }
+      }
+
+      const pushV = (r, c) => {
+        const cell = grid[r][c];
+        const n = norms[r][c];
+        const col = cell.c || defCol;
+        const mat = cell.m || defMat;
+        this.pos.push(cell.p[0], cell.p[1], cell.p[2]);
+        this.norm.push(n[0], n[1], n[2]);
+        this.col.push(col[0], col[1], col[2]);
+        if (this.textured || this.hasMat) this.uv.push(mat[0], mat[1]);
+      };
+
+      for (let r = 0; r < rows - 1; r++) {
+        for (let c = 0; c < cols - 1; c++) {
+          if (!flip) {
+            pushV(r, c); pushV(r, c + 1); pushV(r + 1, c + 1);
+            pushV(r, c); pushV(r + 1, c + 1); pushV(r + 1, c);
+          } else {
+            pushV(r, c); pushV(r + 1, c + 1); pushV(r, c + 1);
+            pushV(r, c); pushV(r + 1, c); pushV(r + 1, c + 1);
+          }
+        }
+      }
+    }
+    addBox(cx, cy, cz, sx, sy, sz, r, g, b, yaw = 0, gloss = 0.5, metal = 0.2) {
       const hx = sx * 0.5, hy = sy * 0.5, hz = sz * 0.5;
       const c = Math.cos(yaw), s = Math.sin(yaw);
       const tf = (lx, ly, lz) => [cx + lx * c + lz * s, cy + ly, cz - lx * s + lz * c];
       const p0 = tf(-hx, -hy,  hz), p1 = tf( hx, -hy,  hz), p2 = tf( hx,  hy,  hz), p3 = tf(-hx,  hy,  hz);
       const p4 = tf(-hx, -hy, -hz), p5 = tf( hx, -hy, -hz), p6 = tf( hx,  hy, -hz), p7 = tf(-hx,  hy, -hz);
-      // Front (+Z), Back (-Z), Right (+X), Left (-X), Top (+Y), Bottom (-Y)
-      this.addQuad(...p0, ...p1, ...p2, ...p3, r, g, b);
-      this.addQuad(...p5, ...p4, ...p7, ...p6, r, g, b);
-      this.addQuad(...p1, ...p5, ...p6, ...p2, r * 0.92, g * 0.92, b * 0.92);
-      this.addQuad(...p4, ...p0, ...p3, ...p7, r * 0.92, g * 0.92, b * 0.92);
-      this.addQuad(...p3, ...p2, ...p6, ...p7, Math.min(1, r * 1.08), Math.min(1, g * 1.08), Math.min(1, b * 1.08));
-      this.addQuad(...p4, ...p5, ...p1, ...p0, r * 0.7, g * 0.7, b * 0.7);
+      this.addQuad(...p0, ...p1, ...p2, ...p3, r, g, b, gloss, metal);
+      this.addQuad(...p5, ...p4, ...p7, ...p6, r, g, b, gloss, metal);
+      this.addQuad(...p1, ...p5, ...p6, ...p2, r * 0.94, g * 0.94, b * 0.94, gloss, metal);
+      this.addQuad(...p4, ...p0, ...p3, ...p7, r * 0.94, g * 0.94, b * 0.94, gloss, metal);
+      this.addQuad(...p3, ...p2, ...p6, ...p7, Math.min(1, r * 1.06), Math.min(1, g * 1.06), Math.min(1, b * 1.06), gloss, metal);
+      this.addQuad(...p4, ...p5, ...p1, ...p0, r * 0.72, g * 0.72, b * 0.72, gloss, metal);
+    }
+    // Cylinder along X or Z axis (used for exhausts, rally lamps, wheel barrels)
+    addCylZ(cx, cy, z0, z1, rad0, rad1, segs, r, g, b, gloss = 0.85, metal = 0.85) {
+      for (let i = 0; i < segs; i++) {
+        const a0 = (i / segs) * Math.PI * 2;
+        const a1 = ((i + 1) / segs) * Math.PI * 2;
+        const ca0 = Math.cos(a0), sa0 = Math.sin(a0);
+        const ca1 = Math.cos(a1), sa1 = Math.sin(a1);
+        const p00 = [cx + ca0 * rad0, cy + sa0 * rad0, z0];
+        const p01 = [cx + ca1 * rad0, cy + sa1 * rad0, z0];
+        const p11 = [cx + ca1 * rad1, cy + sa1 * rad1, z1];
+        const p10 = [cx + ca0 * rad1, cy + sa0 * rad1, z1];
+        this.addTriN(...p00, ca0, sa0, 0, ...p01, ca1, sa1, 0, ...p11, ca1, sa1, 0, r, g, b, gloss, metal);
+        this.addTriN(...p00, ca0, sa0, 0, ...p11, ca1, sa1, 0, ...p10, ca0, sa0, 0, r, g, b, gloss, metal);
+      }
     }
     addPyramid(cx, baseY, cz, rad, height, r, g, b) {
       const top = [cx, baseY + height, cz];
@@ -319,96 +406,357 @@ window.GRAVEL_RENDERER = (() => {
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(this.col), gl.STATIC_DRAW);
 
       let uvBuf = null;
-      if (this.textured) {
+      if (this.textured || this.hasMat) {
         uvBuf = gl.createBuffer();
         gl.bindBuffer(gl.ARRAY_BUFFER, uvBuf);
         gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(this.uv), gl.STATIC_DRAW);
       }
-      return { count, posBuf, normBuf, colBuf, uvBuf, textured: this.textured };
+      return { count, posBuf, normBuf, colBuf, uvBuf, textured: this.textured, hasMat: this.hasMat };
     }
   }
 
-  // Build detailed 3D Rally Car Body Mesh (centered at local origin, facing -Z)
-  function buildCarBodyMesh(gl, bodyRGB, accentRGB, simplified = false) {
-    const mb = new MeshBuilder(false);
+  // Build Realistic Sculpted 3D Rally Car Body Mesh (distinct real-car silhouettes per vehicle!)
+  // Local coords: Front = -Z, Rear = +Z, Right = +X, Up = +Y
+  function buildCarBodyMesh(gl, bodyRGB, accentRGB, simplified = false, vehicleId = 'comet_r4') {
+    const mb = new MeshBuilder(false, true);
     const [br, bg, bb] = bodyRGB;
     const [ar, ag, ab] = accentRGB;
+    const paintMat = [0.92, 0.58];
+    const glassMat = [1.00, 0.90];
+    const trimMat = [0.18, 0.08];
+    const chromeMat = [0.96, 0.92];
+    const glowMat = [1.80, 0.00]; // emissive flag > 1.4 in fragment shader
 
+    const isHatch = vehicleId === 'falke_16';
+    const isCoupe = vehicleId === 'bronco_gt';
+    const isEvo = vehicleId === 'lynx_evo';
+
+    // Simplified LOD mesh for distant rivals (still sleekly sloped, not a brick!)
     if (simplified) {
-      // LOD low-poly distant rival car
-      mb.addBox(0, 0.58, 0, 1.88, 0.62, 4.15, br, bg, bb);
-      mb.addBox(0, 1.05, 0.15, 1.48, 0.48, 1.95, 0.14, 0.18, 0.24);
-      mb.addBox(0, 1.15, 1.85, 1.80, 0.14, 0.35, ar, ag, ab);
+      const stations = [
+        { z: -2.10, yBot: 0.28, yBelt: 0.58, yTop: 0.62, wBot: 0.80, wBelt: 0.86, wTop: 0.66 },
+        { z: -1.10, yBot: 0.26, yBelt: 0.80, yTop: 0.84, wBot: 0.94, wBelt: 0.92, wTop: 0.72 },
+        { z: -0.35, yBot: 0.26, yBelt: 0.84, yTop: 1.32, wBot: 0.94, wBelt: 0.90, wTop: 0.64 },
+        { z:  0.85, yBot: 0.26, yBelt: 0.86, yTop: 1.30, wBot: 0.94, wBelt: 0.91, wTop: 0.64 },
+        { z:  1.45, yBot: 0.28, yBelt: 0.90, yTop: isHatch ? 1.24 : 0.94, wBot: 0.92, wBelt: 0.91, wTop: 0.72 },
+        { z:  2.05, yBot: 0.34, yBelt: 0.82, yTop: 0.86, wBot: 0.82, wBelt: 0.85, wTop: 0.66 }
+      ];
+      const grid = stations.map(st => [
+        { p: [-st.wBot, st.yBot, st.z] },
+        { p: [-st.wBelt, st.yBelt, st.z] },
+        { p: [-st.wTop, st.yTop, st.z] },
+        { p: [ st.wTop, st.yTop, st.z] },
+        { p: [ st.wBelt, st.yBelt, st.z] },
+        { p: [ st.wBot, st.yBot, st.z] }
+      ]);
+      mb.addSmoothGrid(grid, [br, bg, bb], paintMat, true);
+      mb.addBox(0, 1.24, 1.88, 1.72, 0.08, 0.30, ar, ag, ab, 0, 0.75, 0.35);
       return mb.upload(gl);
     }
 
-    // Lower chassis & side skirts
-    mb.addBox(0, 0.44, 0.0, 1.92, 0.34, 4.25, br * 0.82, bg * 0.82, bb * 0.82);
-    // Main sculpted rally body
-    mb.addBox(0, 0.72, 0.02, 1.88, 0.38, 4.10, br, bg, bb);
-    // Front bumper & rally splitter
-    mb.addBox(0, 0.38, -2.08, 1.90, 0.26, 0.28, 0.15, 0.16, 0.19);
-    // Racing center stripe & side livery flash
-    mb.addBox(0, 0.92, -1.10, 0.56, 0.04, 1.75, ar, ag, ab);
-    mb.addBox(-0.95, 0.68, 0.05, 0.04, 0.22, 3.20, ar, ag, ab);
-    mb.addBox( 0.95, 0.68, 0.05, 0.04, 0.22, 3.20, ar, ag, ab);
-    // Hood turbo intake scoop
-    mb.addBox(0, 0.97, -1.18, 0.62, 0.11, 0.55, 0.18, 0.20, 0.24);
-    // Widebody rally fenders (4 arches)
-    mb.addBox(-0.96, 0.54, -1.30, 0.18, 0.34, 0.92, br * 0.95, bg * 0.95, bb * 0.95);
-    mb.addBox( 0.96, 0.54, -1.30, 0.18, 0.34, 0.92, br * 0.95, bg * 0.95, bb * 0.95);
-    mb.addBox(-0.96, 0.54,  1.26, 0.18, 0.34, 0.95, br * 0.95, bg * 0.95, bb * 0.95);
-    mb.addBox( 0.96, 0.54,  1.26, 0.18, 0.34, 0.95, br * 0.95, bg * 0.95, bb * 0.95);
-    // Mudflaps (iconic 90s rally detail!)
-    mb.addBox(-0.82, 0.25, 1.98, 0.32, 0.26, 0.05, ar, ag, ab);
-    mb.addBox( 0.82, 0.25, 1.98, 0.32, 0.26, 0.05, ar, ag, ab);
+    // 1. SCULPTED LOWER BODY SHELL (11 smooth longitudinal cross-sections from nose to tail!)
+    // Each station defines realistic bumper taper, sloped hood crown, tumblehome side curves, and haunches
+    const noseZ = isHatch ? -2.02 : (isCoupe ? -2.24 : -2.16);
+    const tailZ = isHatch ?  1.86 : (isCoupe ?  2.14 :  2.08);
+    const bodyStations = [
+      { z: noseZ,        yBot: 0.24, yMid: 0.44, yBelt: 0.56, yCrown: 0.59, wBot: 0.66, wMid: 0.74, wBelt: 0.68, wCrown: 0.40 },
+      { z: noseZ + 0.14, yBot: 0.22, yMid: 0.48, yBelt: 0.65, yCrown: 0.70, wBot: 0.84, wMid: 0.90, wBelt: 0.86, wCrown: 0.58 },
+      { z: -1.62,        yBot: 0.22, yMid: 0.52, yBelt: 0.74, yCrown: 0.80, wBot: 0.92, wMid: 0.97, wBelt: 0.92, wCrown: 0.66 },
+      { z: -1.25,        yBot: 0.22, yMid: 0.54, yBelt: 0.80, yCrown: 0.85, wBot: 0.95, wMid: 1.00, wBelt: 0.94, wCrown: 0.70 },
+      { z: -0.78,        yBot: 0.22, yMid: 0.54, yBelt: 0.84, yCrown: 0.88, wBot: 0.93, wMid: 0.96, wBelt: 0.91, wCrown: 0.70 },
+      { z: -0.10,        yBot: 0.22, yMid: 0.54, yBelt: 0.85, yCrown: 0.88, wBot: 0.92, wMid: 0.95, wBelt: 0.90, wCrown: 0.72 },
+      { z:  0.68,        yBot: 0.22, yMid: 0.56, yBelt: 0.88, yCrown: 0.91, wBot: 0.94, wMid: 0.98, wBelt: 0.93, wCrown: 0.72 },
+      { z:  1.26,        yBot: 0.23, yMid: 0.58, yBelt: 0.92, yCrown: 0.95, wBot: 0.95, wMid: 1.01, wBelt: 0.95, wCrown: 0.72 },
+      { z:  1.66,        yBot: 0.26, yMid: 0.59, yBelt: 0.92, yCrown: 0.95, wBot: 0.92, wMid: 0.96, wBelt: 0.91, wCrown: 0.68 },
+      { z: tailZ - 0.14, yBot: 0.30, yMid: 0.58, yBelt: 0.88, yCrown: 0.91, wBot: 0.85, wMid: 0.89, wBelt: 0.85, wCrown: 0.62 },
+      { z: tailZ,        yBot: 0.34, yMid: 0.54, yBelt: 0.80, yCrown: 0.83, wBot: 0.68, wMid: 0.74, wBelt: 0.70, wCrown: 0.48 }
+    ];
 
-    // Greenhouse / Cabin (dark tinted glass + painted roof)
-    mb.addBox(0, 1.12, 0.18, 1.50, 0.44, 1.82, 0.11, 0.16, 0.22);
-    mb.addBox(0, 1.35, 0.22, 1.46, 0.08, 1.42, br, bg, bb);
-    // Roof air vent
-    mb.addBox(0, 1.42, -0.15, 0.36, 0.08, 0.30, ar, ag, ab);
+    const lowerGrid = bodyStations.map((st, idx) => {
+      // Racing livery accent stripe along hood center & lower side doors!
+      const isHood = idx >= 1 && idx <= 4;
+      const isSideStripe = idx >= 2 && idx <= 8;
+      const hoodCenterCol = isCoupe ? [0.13, 0.14, 0.16] : (isEvo ? [0.16, 0.18, 0.20] : [br, bg, bb]);
+      const sideCol = isSideStripe ? [br * 0.92 + ar * 0.08, bg * 0.92 + ag * 0.08, bb * 0.92 + ab * 0.08] : [br, bg, bb];
+      const sillCol = [0.14, 0.15, 0.18];
+      return [
+        { p: [-st.wBot,   st.yBot,   st.z], c: sillCol, m: trimMat },
+        { p: [-st.wMid,   st.yMid,   st.z], c: sideCol, m: paintMat },
+        { p: [-st.wBelt,  st.yBelt,  st.z], c: [br, bg, bb], m: paintMat },
+        { p: [-st.wCrown, st.yCrown, st.z], c: [br, bg, bb], m: paintMat },
+        { p: [0,          st.yCrown + (isHood ? 0.04 : 0.02), st.z], c: isHood ? hoodCenterCol : [br, bg, bb], m: paintMat },
+        { p: [ st.wCrown, st.yCrown, st.z], c: [br, bg, bb], m: paintMat },
+        { p: [ st.wBelt,  st.yBelt,  st.z], c: [br, bg, bb], m: paintMat },
+        { p: [ st.wMid,   st.yMid,   st.z], c: sideCol, m: paintMat },
+        { p: [ st.wBot,   st.yBot,   st.z], c: sillCol, m: trimMat }
+      ];
+    });
+    mb.addSmoothGrid(lowerGrid, [br, bg, bb], paintMat, true);
 
-    // Big iconic WRC Rear Wing
-    mb.addBox(-0.74, 1.10, 1.88, 0.08, 0.42, 0.36, br * 0.85, bg * 0.85, bb * 0.85);
-    mb.addBox( 0.74, 1.10, 1.88, 0.08, 0.42, 0.36, br * 0.85, bg * 0.85, bb * 0.85);
-    mb.addBox(0, 1.31, 1.90, 1.84, 0.10, 0.40, ar, ag, ab);
+    // Front & Rear End Caps (closing nose & tail cleanly)
+    const stF = bodyStations[0], stR = bodyStations[bodyStations.length - 1];
+    mb.addQuad(-stF.wBot, stF.yBot, stF.z, stF.wBot, stF.yBot, stF.z, stF.wBelt, stF.yBelt, stF.z, -stF.wBelt, stF.yBelt, stF.z, 0.12, 0.13, 0.16, 0.25, 0.1);
+    mb.addQuad(stR.wBot, stR.yBot, stR.z, -stR.wBot, stR.yBot, stR.z, -stR.wBelt, stR.yBelt, stR.z, stR.wBelt, stR.yBelt, stR.z, br * 0.78, bg * 0.78, bb * 0.78, 0.85, 0.45);
+    // Flat dark undertray
+    mb.addQuad(-0.82, 0.22, tailZ - 0.1, 0.82, 0.22, tailZ - 0.1, 0.82, 0.22, noseZ + 0.1, -0.82, 0.22, noseZ + 0.1, 0.08, 0.09, 0.11, 0.1, 0.0);
 
-    // Front headlights + Rally Light Pod (4 bright circular-ish lamps)
-    mb.addBox(-0.68, 0.70, -2.06, 0.36, 0.16, 0.08, 1.0, 0.98, 0.86);
-    mb.addBox( 0.68, 0.70, -2.06, 0.36, 0.16, 0.08, 1.0, 0.98, 0.86);
-    mb.addBox(0, 0.86, -1.98, 0.92, 0.18, 0.16, 0.15, 0.16, 0.18);
-    mb.addBox(-0.28, 0.86, -2.07, 0.18, 0.14, 0.05, 1.0, 0.96, 0.78);
-    mb.addBox( 0.00, 0.86, -2.07, 0.18, 0.14, 0.05, 1.0, 0.96, 0.78);
-    mb.addBox( 0.28, 0.86, -2.07, 0.18, 0.14, 0.05, 1.0, 0.96, 0.78);
+    // 2. RAKED GREENHOUSE / CABIN (Smooth curved tinted glass + crowned painted roof!)
+    const cabFrontZ = isCoupe ? -0.62 : (isHatch ? -0.82 : -0.76);
+    const roofStartZ = isCoupe ? 0.02 : (isHatch ? -0.18 : -0.14);
+    const roofEndZ = isHatch ? 1.38 : (isCoupe ? 0.82 : 0.94);
+    const cabBackZ = isHatch ? 1.76 : (isCoupe ? 1.82 : 1.56);
+    const roofH = isCoupe ? 1.28 : (isHatch ? 1.38 : 1.36);
 
-    // Rear tail light bar & exhaust tip
-    mb.addBox(-0.64, 0.74, 2.08, 0.44, 0.16, 0.06, 0.72, 0.08, 0.08);
-    mb.addBox( 0.64, 0.74, 2.08, 0.44, 0.16, 0.06, 0.72, 0.08, 0.08);
-    mb.addBox( 0.56, 0.30, 2.12, 0.16, 0.14, 0.16, 0.75, 0.78, 0.82);
+    const glassCol = [0.07, 0.11, 0.16];
+    const cabinStations = [
+      { z: cabFrontZ,  y0: 0.84, y1: 0.88, w0: 0.82, w1: 0.76, c: glassCol, m: glassMat },
+      { z: roofStartZ, y0: 0.86, y1: roofH, w0: 0.82, w1: 0.62, c: glassCol, m: glassMat },
+      { z: (roofStartZ + roofEndZ) * 0.5, y0: 0.87, y1: roofH + 0.04, w0: 0.83, w1: 0.63, c: glassCol, m: glassMat },
+      { z: roofEndZ,   y0: 0.90, y1: roofH, w0: 0.83, w1: 0.61, c: glassCol, m: glassMat },
+      { z: cabBackZ,   y0: 0.91, y1: isHatch ? 0.96 : 0.93, w0: 0.81, w1: 0.72, c: glassCol, m: glassMat }
+    ];
+    // Glass wrap around cabin sides + windshield + rear window
+    const glassGrid = cabinStations.map(st => [
+      { p: [-st.w0, st.y0, st.z], c: glassCol, m: glassMat },
+      { p: [-st.w1, st.y1, st.z], c: glassCol, m: glassMat },
+      { p: [0,      st.y1 + 0.03, st.z], c: glassCol, m: glassMat },
+      { p: [ st.w1, st.y1, st.z], c: glassCol, m: glassMat },
+      { p: [ st.w0, st.y0, st.z], c: glassCol, m: glassMat }
+    ]);
+    mb.addSmoothGrid(glassGrid, glassCol, glassMat, true);
+
+    // Painted Crowned Roof Panel sitting cleanly atop the greenhouse
+    const roofStations = [
+      { z: roofStartZ - 0.02, y: roofH + 0.008, w: 0.61 },
+      { z: (roofStartZ + roofEndZ) * 0.5, y: roofH + 0.052, w: 0.62 },
+      { z: roofEndZ + 0.02, y: roofH + 0.008, w: 0.60 }
+    ];
+    const roofGrid = roofStations.map(st => [
+      { p: [-st.w, st.y - 0.015, st.z] },
+      { p: [-st.w * 0.45, st.y + 0.012, st.z] },
+      { p: [0, st.y + 0.022, st.z] },
+      { p: [ st.w * 0.45, st.y + 0.012, st.z] },
+      { p: [ st.w, st.y - 0.015, st.z] }
+    ]);
+    mb.addSmoothGrid(roofGrid, [br, bg, bb], paintMat, true);
+
+    // Painted A-Pillars, B-Pillars & C-Pillars framing the glass realistically!
+    for (const side of [-1, 1]) {
+      // Sloped A-pillar strut
+      const ax0 = side * 0.80, ay0 = 0.85, az0 = cabFrontZ + 0.02;
+      const ax1 = side * 0.61, ay1 = roofH, az1 = roofStartZ;
+      mb.addQuad(
+        ax0 - side * 0.04, ay0, az0, ax0 + side * 0.02, ay0, az0,
+        ax1 + side * 0.02, ay1, az1, ax1 - side * 0.04, ay1, az1,
+        br, bg, bb, 0.90, 0.55
+      );
+      // C-pillar sail panel
+      const cx0 = side * 0.81, cy0 = 0.90, cz0 = cabBackZ - 0.06;
+      const cx1 = side * 0.60, cy1 = roofH, cz1 = roofEndZ;
+      mb.addQuad(
+        cx0 - side * 0.04, cy0, cz0, cx0 + side * 0.03, cy0, cz0,
+        cx1 + side * 0.03, cy1, cz1, cx1 - side * 0.04, cy1, cz1,
+        br, bg, bb, 0.90, 0.55
+      );
+      // Dark B-pillar vertical divider
+      const bz = (roofStartZ + roofEndZ) * 0.48;
+      mb.addBox(side * 0.73, (0.87 + roofH) * 0.5, bz, 0.04, roofH - 0.85, 0.11, 0.09, 0.10, 0.12, 0, 0.35, 0.1);
+    }
+
+    // 3. SCULPTED ROUNDED WIDEBODY WHEEL ARCHES & DARK WHEEL WELLS (4 corners)
+    const archCoords = [[-0.95, -1.30], [0.95, -1.30], [-0.96, 1.26], [0.96, 1.26]];
+    for (const [ax, az] of archCoords) {
+      const side = Math.sign(ax);
+      const archSegs = 8;
+      const rIn = 0.42, rOut = 0.51;
+      const innerX = side * 0.84, outerX = side * 1.03;
+      const archGrid = [];
+      for (let i = 0; i <= archSegs; i++) {
+        const ang = (i / archSegs) * Math.PI; // 0 (front) to PI (rear)
+        const cz = az - Math.cos(ang) * rOut;
+        const cy = 0.34 + Math.sin(ang) * rOut;
+        const iz = az - Math.cos(ang) * rIn;
+        const iy = 0.34 + Math.sin(ang) * rIn;
+        archGrid.push([
+          { p: [innerX, cy + 0.03, cz], c: [br, bg, bb], m: paintMat },
+          { p: [outerX, cy, cz], c: [br * 0.98, bg * 0.98, bb * 0.98], m: paintMat },
+          { p: [outerX - side * 0.03, iy, iz], c: [0.10, 0.11, 0.13], m: trimMat }
+        ]);
+      }
+      mb.addSmoothGrid(archGrid, [br, bg, bb], paintMat, side > 0);
+      // Dark inner wheel well cavity box
+      mb.addBox(side * 0.78, 0.44, az, 0.34, 0.48, 0.78, 0.06, 0.07, 0.08, 0, 0.08, 0.0);
+    }
+
+    // 4. FRONT BUMPER SPLITTER, RECESSED GRILLE, INTERCOOLER & HEADLIGHTS
+    // Carbon front lip splitter
+    mb.addBox(0, 0.21, noseZ + 0.08, 1.76, 0.06, 0.34, 0.12, 0.13, 0.15, 0, 0.25, 0.15);
+    // Lower bumper intercooler recess + silver aluminum intercooler core!
+    mb.addBox(0, 0.34, noseZ + 0.02, 1.08, 0.20, 0.08, 0.06, 0.07, 0.08, 0, 0.1, 0.0);
+    mb.addBox(0, 0.34, noseZ + 0.04, 0.92, 0.15, 0.06, 0.74, 0.78, 0.84, 0, 0.85, 0.85);
+    // Upper radiator grille with accent trim bar
+    mb.addBox(0, 0.55, noseZ + 0.04, 0.84, 0.12, 0.08, 0.08, 0.09, 0.11, 0, 0.2, 0.1);
+    mb.addBox(0, 0.55, noseZ + 0.01, 0.78, 0.025, 0.05, ar, ag, ab, 0, 0.9, 0.6);
+
+    // Sleek angled headlight clusters (dark housing + bright LED/halogen reflectors + amber corners)
+    for (const side of [-1, 1]) {
+      mb.addBox(side * 0.62, 0.57, noseZ + 0.08, 0.42, 0.13, 0.14, 0.14, 0.16, 0.20, side * 0.18, 0.9, 0.7);
+      mb.addBox(side * 0.58, 0.57, noseZ + 0.02, 0.30, 0.09, 0.05, 1.0, 0.98, 0.90, side * 0.18, 1.8, 0.0);
+      mb.addBox(side * 0.78, 0.56, noseZ + 0.08, 0.10, 0.09, 0.08, 1.0, 0.62, 0.08, side * 0.22, 1.6, 0.0);
+      // Fog lamps in bumper corners
+      mb.addCylZ(side * 0.68, 0.35, noseZ + 0.02, noseZ + 0.10, 0.075, 0.075, 10, 1.0, 0.95, 0.72, 1.7, 0.0);
+    }
+
+    // Rally 4-Lamp Hood Pod (classic WRC night-stage silhouette on Comet R4 & Lynx Evo!)
+    if (!isCoupe) {
+      mb.addBox(0, 0.74, noseZ + 0.26, 0.86, 0.15, 0.22, 0.14, 0.15, 0.18, 0, 0.6, 0.3);
+      for (const lx of [-0.30, -0.10, 0.10, 0.30]) {
+        mb.addCylZ(lx, 0.74, noseZ + 0.13, noseZ + 0.24, 0.078, 0.082, 10, 1.0, 0.97, 0.82, 1.8, 0.0);
+      }
+    }
+
+    // 5. HOOD SCOOP / VENTS, SIDE MIRRORS, LIVERY FLASHES & ROOF SCOOP
+    if (isEvo) {
+      // Carbon hood louvers + front aero canards
+      mb.addBox(0, 0.86, -1.24, 0.74, 0.04, 0.42, 0.12, 0.13, 0.15, 0, 0.35, 0.2);
+      for (const side of [-1, 1]) {
+        mb.addBox(side * 0.92, 0.34, noseZ + 0.20, 0.16, 0.03, 0.22, 0.12, 0.13, 0.15, side * -0.25, 0.3, 0.1);
+      }
+    } else if (!isHatch) {
+      // Sculpted WRC Turbo Intercooler Hood Scoop
+      mb.addBox(0, 0.89, -1.22, 0.56, 0.09, 0.46, br, bg, bb, 0, 0.92, 0.58);
+      mb.addBox(0, 0.88, -1.45, 0.46, 0.06, 0.04, 0.08, 0.09, 0.10, 0, 0.1, 0.0);
+    }
+
+    // Racing accent stripes along hood & doors
+    mb.addBox(0, 0.83, -1.36, isCoupe ? 0.38 : 0.26, 0.025, 1.25, ar, ag, ab, 0, 0.92, 0.55);
+    for (const side of [-1, 1]) {
+      // Side rally racing stripe & number panel
+      mb.addBox(side * 0.965, 0.63, 0.02, 0.02, 0.14, 2.35, ar, ag, ab, 0, 0.90, 0.50);
+      mb.addBox(side * 0.968, 0.66, -0.05, 0.02, 0.24, 0.44, 0.96, 0.96, 0.98, 0, 0.85, 0.20);
+      // Carbon side skirts
+      mb.addBox(side * 0.95, 0.21, 0.0, 0.10, 0.06, 1.72, 0.12, 0.13, 0.15, 0, 0.25, 0.1);
+      // Sculpted aerodynamic side mirrors on stalks!
+      mb.addBox(side * 0.92, 0.92, cabFrontZ + 0.22, 0.16, 0.04, 0.06, 0.12, 0.13, 0.15, 0, 0.4, 0.2);
+      mb.addBox(side * 1.02, 0.95, cabFrontZ + 0.24, 0.18, 0.11, 0.12, br, bg, bb, side * -0.15, 0.92, 0.58);
+      // Rally mudflaps behind rear wheels
+      mb.addBox(side * 0.84, 0.22, 1.72, 0.32, 0.24, 0.035, ar, ag, ab, 0, 0.35, 0.05);
+    }
+
+    // Roof Rally Air Scoop & Whip Antenna
+    mb.addBox(0, roofH + 0.07, roofStartZ + 0.18, 0.30, 0.08, 0.28, ar, ag, ab, 0, 0.9, 0.5);
+    mb.addBox(0, roofH + 0.18, roofEndZ - 0.12, 0.02, 0.28, 0.02, 0.16, 0.17, 0.19, 0, 0.4, 0.3);
+
+    // 6. SCULPTED REAR WING, TAIL LIGHT CLUSTERS, DIFFUSER & TWIN EXHAUST
+    const wingZ = isHatch ? 1.56 : tailZ - 0.16;
+    const wingY = isHatch ? roofH + 0.06 : 1.24;
+    const wingSpan = isHatch ? 1.48 : 1.76;
+    // Wing pylons
+    for (const side of [-1, 1]) {
+      mb.addBox(side * (wingSpan * 0.38), (0.92 + wingY) * 0.5, wingZ, 0.05, wingY - 0.88, 0.28, 0.14, 0.15, 0.18, 0, 0.5, 0.3);
+      // Sculpted aerodynamic endplates
+      mb.addBox(side * (wingSpan * 0.5), wingY, wingZ + 0.02, 0.04, 0.24, 0.38, br, bg, bb, 0, 0.92, 0.58);
+    }
+    // Main airfoil wing blade + upper gurney flap
+    mb.addBox(0, wingY + 0.03, wingZ, wingSpan, 0.055, 0.32, isEvo ? 0.14 : ar, isEvo ? 0.15 : ag, isEvo ? 0.18 : ab, 0, 0.92, 0.55);
+    if (!isHatch) {
+      mb.addBox(0, wingY - 0.11, wingZ + 0.02, wingSpan * 0.74, 0.035, 0.22, br, bg, bb, 0, 0.9, 0.55);
+    }
+
+    // Wrap-around Multi-Element Rear Tail Lights + Rear Plate
+    for (const side of [-1, 1]) {
+      mb.addBox(side * 0.58, 0.72, tailZ - 0.03, 0.44, 0.15, 0.09, 0.78, 0.08, 0.08, side * -0.12, 1.55, 0.1);
+      mb.addBox(side * 0.44, 0.68, tailZ - 0.01, 0.14, 0.05, 0.05, 0.95, 0.96, 0.98, 0, 1.2, 0.2); // reverse lamp
+    }
+    // Rear license / rally plate
+    mb.addBox(0, 0.62, tailZ - 0.02, 0.40, 0.13, 0.04, 0.96, 0.96, 0.94, 0, 0.7, 0.1);
+
+    // Rear Carbon Diffuser with 4 Vertical Fins + Twin Chrome Exhaust Tips!
+    mb.addBox(0, 0.28, tailZ - 0.08, 1.46, 0.16, 0.22, 0.10, 0.11, 0.13, 0, 0.22, 0.1);
+    for (const fx of [-0.42, -0.14, 0.14, 0.42]) {
+      mb.addBox(fx, 0.27, tailZ - 0.03, 0.03, 0.15, 0.20, 0.16, 0.17, 0.19, 0, 0.3, 0.15);
+    }
+    // Dual polished chrome exhaust tips
+    mb.addCylZ( 0.54, 0.26, tailZ - 0.12, tailZ + 0.07, 0.062, 0.066, 12, 0.85, 0.88, 0.92, chromeMat[0], chromeMat[1]);
+    mb.addCylZ(-0.54, 0.26, tailZ - 0.12, tailZ + 0.07, 0.062, 0.066, 12, 0.85, 0.88, 0.92, chromeMat[0], chromeMat[1]);
 
     return mb.upload(gl);
   }
 
-  // Build single 3D Wheel (tire + gold/white rally rim)
-  function buildWheelMesh(gl) {
-    const mb = new MeshBuilder(false);
-    // Octagonal tire prism
-    const segs = 10;
+  // Build Realistic 3D Rally Wheel (18-segment rounded tire + recessed 6-spoke alloy rim + brake rotor & red caliper!)
+  function buildWheelMesh(gl, rimRGB = [0.92, 0.80, 0.30]) {
+    const mb = new MeshBuilder(false, true);
+    const segs = 18;
     const rad = 0.36;
-    const hw = 0.15;
-    for (let i = 0; i < segs; i++) {
-      const a0 = (i / segs) * Math.PI * 2;
-      const a1 = ((i + 1) / segs) * Math.PI * 2;
-      const y0 = Math.cos(a0) * rad, z0 = Math.sin(a0) * rad;
-      const y1 = Math.cos(a1) * rad, z1 = Math.sin(a1) * rad;
-      // Tread
-      mb.addQuad(-hw, y0, z0, hw, y0, z0, hw, y1, z1, -hw, y1, z1, 0.12, 0.13, 0.15);
-      // Outer rim face
-      const rimCol = i % 2 === 0 ? [0.92, 0.84, 0.38] : [0.76, 0.68, 0.28];
-      mb.addTri(hw, 0, 0, hw, y0 * 0.65, z0 * 0.65, hw, y1 * 0.65, z1 * 0.65, ...rimCol);
-      mb.addTri(-hw, 0, 0, -hw, y1 * 0.65, z1 * 0.65, -hw, y0 * 0.65, z0 * 0.65, ...rimCol);
+    const rimR = 0.24;
+    const hw = 0.145;
+    const shW = 0.125;
+    const [rr, rg, rb] = rimRGB;
+
+    // 1. Rounded Rubber Tire Profile (revolved smoothly around X-axis)
+    const profile = [
+      [-hw * 0.92, rimR],
+      [-hw,        rimR + 0.06],
+      [-shW,       rad - 0.012],
+      [0,          rad],
+      [ shW,       rad - 0.012],
+      [ hw,        rimR + 0.06],
+      [ hw * 0.92, rimR]
+    ];
+    const tireGrid = [];
+    for (let i = 0; i <= segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const treadTint = (i % 2 === 0) ? 0.11 : 0.14;
+      tireGrid.push(profile.map(([px, pr], pi) => {
+        const isTread = pi >= 2 && pi <= 4;
+        const c = isTread ? [treadTint, treadTint + 0.01, treadTint + 0.02] : [0.14, 0.15, 0.17];
+        return { p: [px, ca * pr, sa * pr], c, m: [0.18, 0.04] };
+      }));
     }
+    mb.addSmoothGrid(tireGrid, [0.13, 0.14, 0.16], [0.18, 0.04], true);
+
+    // 2. Recessed Alloy Barrel, Outer Lip, Hub & 6 Sculpted Rally Spokes (on both faces so L/R wheels look sharp!)
+    for (const side of [-1, 1]) {
+      const faceX = side * (hw * 0.88);
+      const innerX = side * (hw * 0.42);
+      // Dark brake recess disc + visible steel brake rotor + red caliper glow
+      for (let i = 0; i < segs; i++) {
+        const a0 = (i / segs) * Math.PI * 2;
+        const a1 = ((i + 1) / segs) * Math.PI * 2;
+        const y0 = Math.cos(a0), z0 = Math.sin(a0);
+        const y1 = Math.cos(a1), z1 = Math.sin(a1);
+        // Rim lip ring
+        const p0 = [faceX, y0 * rimR, z0 * rimR];
+        const p1 = [faceX, y1 * rimR, z1 * rimR];
+        const p2 = [innerX, y1 * (rimR - 0.03), z1 * (rimR - 0.03)];
+        const p3 = [innerX, y0 * (rimR - 0.03), z0 * (rimR - 0.03)];
+        if (side > 0) mb.addQuad(...p0, ...p1, ...p2, ...p3, rr, rg, rb, 0.94, 0.88);
+        else mb.addQuad(...p1, ...p0, ...p3, ...p2, rr, rg, rb, 0.94, 0.88);
+
+        // Steel brake rotor behind spokes
+        const rotR = rimR * 0.78;
+        const bCol = (i >= 2 && i <= 5) ? [0.88, 0.14, 0.12] : [0.56, 0.59, 0.64]; // red brake caliper!
+        if (side > 0) mb.addTri(innerX * 0.7, 0, 0, innerX * 0.7, y0 * rotR, z0 * rotR, innerX * 0.7, y1 * rotR, z1 * rotR, ...bCol, 0.82, 0.85);
+        else mb.addTri(innerX * 0.7, 0, 0, innerX * 0.7, y1 * rotR, z1 * rotR, innerX * 0.7, y0 * rotR, z0 * rotR, ...bCol, 0.82, 0.85);
+      }
+
+      // 6 Sculpted Alloy Spokes radiating from center hub
+      for (let sp = 0; sp < 6; sp++) {
+        const ang = (sp / 6) * Math.PI * 2;
+        const c = Math.cos(ang), s = Math.sin(ang);
+        const ny = -s * 0.026, nz = c * 0.026;
+        const q0 = [faceX * 0.94, c * 0.05 - ny, s * 0.05 - nz];
+        const q1 = [faceX * 0.94, c * 0.05 + ny, s * 0.05 + nz];
+        const q2 = [faceX * 0.98, c * (rimR - 0.01) + ny * 0.75, s * (rimR - 0.01) + nz * 0.75];
+        const q3 = [faceX * 0.98, c * (rimR - 0.01) - ny * 0.75, s * (rimR - 0.01) - nz * 0.75];
+        if (side > 0) mb.addQuad(...q0, ...q1, ...q2, ...q3, rr, rg, rb, 0.95, 0.90);
+        else mb.addQuad(...q1, ...q0, ...q3, ...q2, rr, rg, rb, 0.95, 0.90);
+      }
+      // Center hub cap
+      mb.addBox(faceX * 0.96, 0, 0, 0.025, 0.09, 0.09, 0.16, 0.18, 0.22, 0, 0.85, 0.75);
+    }
+
     return mb.upload(gl);
   }
 
@@ -769,7 +1117,7 @@ window.GRAVEL_RENDERER = (() => {
       return p;
     };
 
-    // 1. Main 3D Lit + Fog + Optional Texture Shader
+    // 1. Main 3D Lit + Fog + Optional Texture + Automotive Clearcoat Reflection Shader
     const mainVS = `
       attribute vec3 aPos;
       attribute vec3 aNorm;
@@ -781,6 +1129,7 @@ window.GRAVEL_RENDERER = (() => {
       varying vec3 vNorm;
       varying vec3 vCol;
       varying vec2 vUv;
+      varying vec3 vWorldPos;
       varying float vDist;
       void main() {
         vec4 worldPos = uModel * vec4(aPos, 1.0);
@@ -789,6 +1138,7 @@ window.GRAVEL_RENDERER = (() => {
         vNorm = normalize(mat3(uModel) * aNorm);
         vCol = aCol;
         vUv = aUv;
+        vWorldPos = worldPos.xyz;
         vDist = length(viewPos.xyz);
       }
     `;
@@ -797,11 +1147,16 @@ window.GRAVEL_RENDERER = (() => {
       varying vec3 vNorm;
       varying vec3 vCol;
       varying vec2 vUv;
+      varying vec3 vWorldPos;
       varying float vDist;
       uniform vec3 uSunDir;
+      uniform vec3 uCamPos;
+      uniform vec3 uSkyTop;
+      uniform vec3 uSkyHorizon;
       uniform vec3 uFogColor;
       uniform float uFogDensity;
       uniform float uUseTex;
+      uniform float uCarMode;
       uniform float uAlpha;
       uniform vec3 uTint;
       uniform sampler2D uTex;
@@ -810,9 +1165,51 @@ window.GRAVEL_RENDERER = (() => {
         if (uUseTex > 0.5) {
           base *= texture2D(uTex, vUv).rgb;
         }
-        float ndl = max(dot(normalize(vNorm), normalize(uSunDir)), 0.0);
-        // Bright 90s arcade daylight ambient + crisp sunlight
-        vec3 lit = base * (0.56 + 0.52 * ndl);
+        vec3 N = normalize(vNorm);
+        vec3 L = normalize(uSunDir);
+        float ndl = max(dot(N, L), 0.0);
+        vec3 lit;
+
+        if (uCarMode > 0.5) {
+          float gloss = vUv.x;
+          float metal = vUv.y;
+          if (gloss > 1.45) {
+            // Emissive headlights, rally lamps, & tail lights
+            lit = base * 1.18;
+          } else {
+            vec3 V = normalize(uCamPos - vWorldPos);
+            vec3 H = normalize(L + V);
+            float ndv = max(dot(N, V), 0.0);
+            float ndh = max(dot(N, H), 0.0);
+
+            // Hemisphere sky/ground ambient bounce for sculptural 3D car panels
+            float hemi = N.y * 0.5 + 0.5;
+            vec3 ambCol = mix(vec3(0.24, 0.22, 0.20), mix(uSkyHorizon, uSkyTop, 0.45), hemi);
+            vec3 diffuse = base * (ambCol * 0.72 + vec3(1.0, 0.97, 0.92) * (0.68 * ndl));
+
+            // Analytical Sky/Horizon/Ground Environment Reflection (automotive clearcoat & glass!)
+            vec3 R = reflect(-V, N);
+            float rUp = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
+            vec3 envGround = vec3(0.22, 0.20, 0.18);
+            vec3 envSky = mix(uSkyHorizon, uSkyTop, clamp(R.y * 1.6, 0.0, 1.0));
+            vec3 envCol = mix(envGround, envSky, smoothstep(0.42, 0.58, rUp));
+
+            // Fresnel Schlick clearcoat reflection
+            float fresnel = pow(1.0 - ndv, 3.6);
+            float reflAmt = clamp((0.08 + 0.65 * fresnel) * gloss * (0.45 + 0.55 * metal), 0.0, 0.82);
+
+            // Crisp Blinn-Phong sun specular (broad metallic sheen + sharp clearcoat glint)
+            float specSharp = pow(ndh, mix(14.0, 72.0, gloss)) * gloss * 0.92;
+            float specBroad = pow(ndh, 12.0) * metal * 0.22;
+            vec3 specCol = mix(vec3(1.0, 0.98, 0.94), base + vec3(0.3), metal * 0.45);
+
+            lit = mix(diffuse, envCol, reflAmt) + specCol * (specSharp + specBroad);
+          }
+        } else {
+          // Bright 90s arcade daylight ambient + crisp sunlight for world & road
+          lit = base * (0.56 + 0.52 * ndl);
+        }
+
         float fog = 1.0 - exp(-pow(vDist * uFogDensity, 1.55));
         vec3 finalCol = mix(lit, uFogColor, clamp(fog, 0.0, 0.92));
         gl_FragColor = vec4(finalCol, uAlpha);
@@ -889,15 +1286,23 @@ window.GRAVEL_RENDERER = (() => {
     gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
 
-    // Prebuild meshes for the 4 hero vehicles + AI palette variants + Ghost + Wheels + Shadow
+    // Prebuild realistic sculpted meshes & custom alloy wheel rims for the 4 hero vehicles + Ghost
+    const RIM_COLORS = {
+      comet_r4: [0.94, 0.78, 0.24], // Classic WRC Gold
+      falke_16: [0.95, 0.96, 0.98], // Rally Tarmac White
+      bronco_gt: [0.34, 0.37, 0.42], // Gunmetal Deep-Dish
+      lynx_evo: [0.80, 0.84, 0.88]  // Brushed Titanium
+    };
     const carMeshes = {};
     const carMeshesLOD = {};
+    const wheelMeshes = {};
     for (const v of window.GRAVEL_DATA.VEHICLES) {
-      carMeshes[v.id] = buildCarBodyMesh(gl, v.bodyColor, v.accentColor, false);
-      carMeshesLOD[v.id] = buildCarBodyMesh(gl, v.bodyColor, v.accentColor, true);
+      carMeshes[v.id] = buildCarBodyMesh(gl, v.bodyColor, v.accentColor, false, v.id);
+      carMeshesLOD[v.id] = buildCarBodyMesh(gl, v.bodyColor, v.accentColor, true, v.id);
+      wheelMeshes[v.id] = buildWheelMesh(gl, RIM_COLORS[v.id] || [0.86, 0.86, 0.88]);
     }
-    const ghostMesh = buildCarBodyMesh(gl, [0.22, 0.90, 1.0], [0.90, 1.0, 1.0], false);
-    const wheelMesh = buildWheelMesh(gl);
+    const ghostMesh = buildCarBodyMesh(gl, [0.22, 0.90, 1.0], [0.90, 1.0, 1.0], false, 'comet_r4');
+    const defaultWheelMesh = wheelMeshes.comet_r4;
     const shadowMesh = buildUnitQuad(gl, 0.04, 0.05, 0.07);
     const brakeGlowMesh = buildUnitQuad(gl, 1.0, 0.14, 0.10);
 
@@ -935,9 +1340,13 @@ window.GRAVEL_RENDERER = (() => {
       uView: gl.getUniformLocation(mainProg, 'uView'),
       uModel: gl.getUniformLocation(mainProg, 'uModel'),
       uSunDir: gl.getUniformLocation(mainProg, 'uSunDir'),
+      uCamPos: gl.getUniformLocation(mainProg, 'uCamPos'),
+      uSkyTop: gl.getUniformLocation(mainProg, 'uSkyTop'),
+      uSkyHorizon: gl.getUniformLocation(mainProg, 'uSkyHorizon'),
       uFogColor: gl.getUniformLocation(mainProg, 'uFogColor'),
       uFogDensity: gl.getUniformLocation(mainProg, 'uFogDensity'),
       uUseTex: gl.getUniformLocation(mainProg, 'uUseTex'),
+      uCarMode: gl.getUniformLocation(mainProg, 'uCarMode'),
       uAlpha: gl.getUniformLocation(mainProg, 'uAlpha'),
       uTint: gl.getUniformLocation(mainProg, 'uTint'),
       uTex: gl.getUniformLocation(mainProg, 'uTex')
@@ -964,9 +1373,10 @@ window.GRAVEL_RENDERER = (() => {
     const viewM = M4.create();
     const modelM = M4.create();
 
-    function drawMesh(mesh, mMat, alpha = 1.0, tint = [1, 1, 1]) {
+    function drawMesh(mesh, mMat, alpha = 1.0, tint = [1, 1, 1], carMode = false) {
       gl.uniformMatrix4fv(locMain.uModel, false, mMat);
       gl.uniform1f(locMain.uUseTex, mesh.textured ? 1.0 : 0.0);
+      gl.uniform1f(locMain.uCarMode, carMode ? 1.0 : 0.0);
       gl.uniform1f(locMain.uAlpha, alpha);
       gl.uniform3fv(locMain.uTint, tint);
 
@@ -982,13 +1392,13 @@ window.GRAVEL_RENDERER = (() => {
       gl.enableVertexAttribArray(locMain.aCol);
       gl.vertexAttribPointer(locMain.aCol, 3, gl.FLOAT, false, 0, 0);
 
-      if (mesh.textured && mesh.uvBuf) {
+      if ((mesh.textured || mesh.hasMat) && mesh.uvBuf) {
         gl.bindBuffer(gl.ARRAY_BUFFER, mesh.uvBuf);
         gl.enableVertexAttribArray(locMain.aUv);
         gl.vertexAttribPointer(locMain.aUv, 2, gl.FLOAT, false, 0, 0);
       } else {
         gl.disableVertexAttribArray(locMain.aUv);
-        gl.vertexAttrib2f(locMain.aUv, 0, 0);
+        gl.vertexAttrib2f(locMain.aUv, 0.5, 0.2);
       }
 
       gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
@@ -1063,15 +1473,15 @@ window.GRAVEL_RENDERER = (() => {
       if (dist > 340) return;
 
       const isGhost = !!car.isGhost;
-      const useLOD = !isGhost && dist > 68 && !car.isPlayer;
+      const useLOD = !isGhost && dist > 72 && !car.isPlayer;
 
       // Ground shadow under car (if not ghost and reasonably close)
-      if (!isGhost && dist < 110 && !hideOwnBody) {
+      if (!isGhost && dist < 115 && !hideOwnBody) {
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
         gl.depthMask(false);
-        M4.fromTRS(modelM, car.x, car.groundY + 0.05, car.z, car.yaw, car.groundPitch || 0, car.groundBank || 0, 2.25, 1.0, 4.55);
-        drawMesh(shadowMesh, modelM, 0.45);
+        M4.fromTRS(modelM, car.x, car.groundY + 0.045, car.z, car.yaw, car.groundPitch || 0, car.groundBank || 0, 2.28, 1.0, 4.48);
+        drawMesh(shadowMesh, modelM, 0.48, [1, 1, 1], false);
         gl.depthMask(true);
         gl.disable(gl.BLEND);
       }
@@ -1083,7 +1493,7 @@ window.GRAVEL_RENDERER = (() => {
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       }
 
-      // Main car body with suspension heave, pitch, roll
+      // Main sculpted metallic car body with suspension heave, pitch, roll
       const bodyMesh = isGhost ? ghostMesh : (useLOD ? carMeshesLOD[car.vehicleId] : carMeshes[car.vehicleId]);
       M4.fromTRS(
         modelM,
@@ -1096,16 +1506,17 @@ window.GRAVEL_RENDERER = (() => {
         1, 1, 1
       );
       const tint = car.damageFlash > 0 ? [1.25, 0.85, 0.85] : [1, 1, 1];
-      drawMesh(bodyMesh, modelM, isGhost ? 0.42 : 1.0, tint);
+      drawMesh(bodyMesh, modelM, isGhost ? 0.42 : 1.0, tint, !isGhost);
 
-      // 4 Wheels (only for close/medium detailed cars)
+      // 4 Realistic Multi-Spoke Wheels with Brake Calipers
       if (!useLOD && !isGhost) {
         const cy = Math.cos(car.yaw), sy = Math.sin(car.yaw);
+        const wMesh = wheelMeshes[car.vehicleId] || defaultWheelMesh;
         const wheelOffsets = [
-          [-0.92, 0.36, -1.30, true],
-          [ 0.92, 0.36, -1.30, true],
-          [-0.92, 0.36,  1.26, false],
-          [ 0.92, 0.36,  1.26, false]
+          [-0.90, 0.36, -1.30, true],
+          [ 0.90, 0.36, -1.30, true],
+          [-0.91, 0.36,  1.26, false],
+          [ 0.91, 0.36,  1.26, false]
         ];
         for (let w = 0; w < 4; w++) {
           const [lx, ly, lz, isFront] = wheelOffsets[w];
@@ -1114,15 +1525,18 @@ window.GRAVEL_RENDERER = (() => {
           const wy = car.y + ly + (car.wheelDrop ? car.wheelDrop[w] : 0);
           const steerYaw = car.yaw + (isFront ? (car.steerVisual || 0) * 0.45 : 0);
           M4.fromTRS(modelM, wx, wy, wz, steerYaw, -(car.wheelSpin || 0), 0, 1, 1, 1);
-          drawMesh(wheelMesh, modelM, 1.0);
+          drawMesh(wMesh, modelM, 1.0, [1, 1, 1], true);
         }
 
-        // Bright red brake lights when braking
+        // Bright glowing dual brake light clusters when braking
         if (car.braking) {
-          const rx = car.x - 2.11 * sy;
-          const rz = car.z + 2.11 * cy;
-          M4.fromTRS(modelM, rx, car.y + 0.74, rz, car.yaw, Math.PI * 0.5, 0, 1.55, 1.0, 0.22);
-          drawMesh(brakeGlowMesh, modelM, 1.0);
+          const tailDist = car.vehicleId === 'falke_16' ? 1.88 : (car.vehicleId === 'bronco_gt' ? 2.16 : 2.10);
+          for (const side of [-0.58, 0.58]) {
+            const rx = car.x + side * cy - tailDist * sy;
+            const rz = car.z + side * sy + tailDist * cy;
+            M4.fromTRS(modelM, rx, car.y + 0.72 + (car.suspHeave || 0), rz, car.yaw, Math.PI * 0.5, 0, 0.48, 1.0, 0.17);
+            drawMesh(brakeGlowMesh, modelM, 1.0, [1.5, 0.25, 0.2], false);
+          }
         }
       }
 
@@ -1164,6 +1578,9 @@ window.GRAVEL_RENDERER = (() => {
       gl.uniformMatrix4fv(locMain.uProj, false, projM);
       gl.uniformMatrix4fv(locMain.uView, false, viewM);
       gl.uniform3fv(locMain.uSunDir, stageMeta.sunDir);
+      gl.uniform3fv(locMain.uCamPos, camPos);
+      gl.uniform3fv(locMain.uSkyTop, stageMeta.skyTop);
+      gl.uniform3fv(locMain.uSkyHorizon, stageMeta.skyHorizon);
       gl.uniform3fv(locMain.uFogColor, stageMeta.fogColor);
       gl.uniform1f(locMain.uFogDensity, stageMeta.fogDensity);
 
@@ -1172,8 +1589,8 @@ window.GRAVEL_RENDERER = (() => {
       gl.uniform1i(locMain.uTex, 0);
 
       // Draw Road & World
-      drawMesh(stageMeshes.world, identityM, 1.0);
-      drawMesh(stageMeshes.road, identityM, 1.0);
+      drawMesh(stageMeshes.world, identityM, 1.0, [1, 1, 1], false);
+      drawMesh(stageMeshes.road, identityM, 1.0, [1, 1, 1], false);
 
       // Draw Skid Marks
       if (skidCount > 0) {

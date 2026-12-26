@@ -294,6 +294,11 @@
   }
   function renderCarCards() {
     carCardsEl.innerHTML = '';
+    const activeVeh = D.VEHICLES.find(v => v.id === state.selectedCarId) || D.VEHICLES[0];
+    const nameEl = document.getElementById('showcase-car-name');
+    const roleEl = document.getElementById('showcase-car-role');
+    if (nameEl) nameEl.textContent = `${activeVeh.name} (${activeVeh.code}) · ${activeVeh.drive}`;
+    if (roleEl) roleEl.textContent = activeVeh.role;
     D.VEHICLES.forEach(v => {
       const card = document.createElement('div');
       card.className = 'choice-card' + (state.selectedCarId === v.id ? ' selected' : '');
@@ -1104,9 +1109,10 @@
       drawCockpitOverlay(hudCtx, w, h, state.player1);
     }
 
-    // 2. Course Minimap (Bottom-Left, Spec Section 9)
-    const mapSize = Math.round(154 * dpr);
-    const pad = Math.round(16 * dpr);
+    // 2. Course Minimap (Bottom-Left, Spec Section 9 — responsive sizing)
+    const cssMapSize = Math.min(148, Math.max(92, Math.floor(hudCanvas.clientWidth * 0.24)));
+    const mapSize = Math.round(cssMapSize * dpr);
+    const pad = Math.round(12 * dpr);
     const mx = pad;
     const my = h - mapSize - pad;
 
@@ -1259,7 +1265,7 @@
       return;
     }
 
-    // Live 3D Rotating Vehicle Showcase on Car Select Screen!
+    // Live 3D Rotating Vehicle Showcase framed cleanly in the open upper half of Car Select!
     if (state.screen === 'car') {
       state.attractTime += frameDt;
       if (state.track) {
@@ -1268,17 +1274,17 @@
           id: 'showcase',
           vehicleId: state.selectedCarId,
           x: sp.x, y: sp.y, z: sp.z, groundY: sp.y,
-          yaw: sp.heading + state.attractTime * 0.65,
-          pitch: 0, roll: 0, wheelSpin: state.attractTime * 2.5,
-          steerVisual: Math.sin(state.attractTime) * 0.35
+          yaw: sp.heading + 0.55 + state.attractTime * 0.52,
+          pitch: 0, roll: 0, wheelSpin: state.attractTime * 1.4,
+          steerVisual: Math.sin(state.attractTime * 0.8) * 0.38
         };
-        const camX = sp.x + sp.rx * 3.8 - sp.fx * 4.2;
-        const camZ = sp.z + sp.rz * 3.8 - sp.fz * 4.2;
+        const camX = sp.x + sp.rx * 3.3 - sp.fx * 4.4;
+        const camZ = sp.z + sp.rz * 3.3 - sp.fz * 4.4;
         renderer.renderViewport({
           x: 0, y: 0, w, h,
-          camPos: [camX, sp.y + 2.1, camZ],
-          camTarget: [sp.x, sp.y + 0.85, sp.z],
-          fovDeg: 48,
+          camPos: [camX, sp.y + 1.65, camZ],
+          camTarget: [sp.x, sp.y - 0.55, sp.z],
+          fovDeg: 42,
           hidePlayerBody: false
         }, [showcaseCar], null);
       }

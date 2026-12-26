@@ -17,14 +17,19 @@
     <div id="race-hud">
       <!-- Top-Left: Rank -->
       <div class="hud-tl">
-        <div class="hud-tl-inner">
-          <div class="hud-label" id="hud-pos-label">POSITION</div>
-          <div>
-            <span class="hud-pos-val" id="hud-pos">15</span>
-            <span class="hud-pos-total" id="hud-pos-total">/15</span>
-          </div>
-          <div class="hud-stage-tag" id="hud-stage-name">STAGE 1: 赤土の峡谷</div>
+        <div class="hud-label" id="hud-pos-label">POSITION</div>
+        <div>
+          <span class="hud-pos-val" id="hud-pos">15</span>
+          <span class="hud-pos-total" id="hud-pos-total">/15</span>
         </div>
+        <div class="hud-stage-tag" id="hud-stage-name">STAGE 1: 赤土の峡谷</div>
+      </div>
+
+      <!-- Quick Action Buttons Safely Below Top-Left Rank -->
+      <div class="hud-controls-bar">
+        <button class="mini-pill-btn" id="btn-cam-toggle">視点 [C]: 後方</button>
+        <button class="mini-pill-btn" id="btn-mute-toggle">音 [M]: ON</button>
+        <button class="mini-pill-btn" id="btn-pause-hud">ポーズ [Esc]</button>
       </div>
 
       <!-- Top-Center: Remaining Time & Co-Driver Pace Note -->
@@ -44,12 +49,10 @@
 
       <!-- Top-Right: Elapsed Time & Sector Split -->
       <div class="hud-tr">
-        <div class="hud-tr-inner">
-          <div class="hud-label">ELAPSED TIME</div>
-          <div class="hud-elapsed" id="hud-elapsed">00:00.00</div>
-          <div class="hud-split" id="hud-split"></div>
-          <div class="hud-progress" id="hud-progress">0.00 / 3.20 km</div>
-        </div>
+        <div class="hud-label">ELAPSED TIME</div>
+        <div class="hud-elapsed" id="hud-elapsed">00:00.00</div>
+        <div class="hud-split" id="hud-split"></div>
+        <div class="hud-progress" id="hud-progress">0.00 / 3.20 km</div>
       </div>
 
       <!-- Bottom-Right: Tachometer, Gear, Speed, Surface, Drift -->
@@ -71,13 +74,6 @@
         </div>
       </div>
 
-      <!-- Quick Action Buttons -->
-      <div class="hud-controls-bar">
-        <button class="mini-pill-btn" id="btn-cam-toggle">視点 [C]: 後方</button>
-        <button class="mini-pill-btn" id="btn-mute-toggle">音 [M]: ON</button>
-        <button class="mini-pill-btn" id="btn-pause-hud">ポーズ / 設定 [Esc]</button>
-      </div>
-
       <!-- Split-Screen P2 Divider & Telemetry -->
       <div id="p2-hud">
         <div class="p2-badge">
@@ -86,7 +82,7 @@
         </div>
       </div>
 
-      <!-- Center Arcade Banner (3-2-1-GO!, CHECKPOINT, WRONG WAY, TIME OVER) -->
+      <!-- Center Arcade Banner -->
       <div class="center-banner" id="center-banner" style="display:none;">
         <div class="banner-big" id="banner-big">GO!</div>
         <div class="banner-sub" id="banner-sub"></div>
@@ -131,7 +127,7 @@
           <button class="btn btn-secondary" id="btn-title-rankings"><span>ランキング</span></button>
           <button class="btn btn-secondary" id="btn-title-options"><span>設定・操作</span></button>
         </div>
-        <div style="margin-top:16px;font-size:12px;color:#94a3b8;">
+        <div style="margin-top:14px;font-size:11.5px;color:#94a3b8;line-height:1.5;">
           操作: ←→ / AD ハンドル · ↑ / W アクセル · ↓ / S ブレーキ · Space サイド · X/Z シフト · C 視点 · Esc ポーズ · ゲームパッド対応
         </div>
       </div>
@@ -148,50 +144,51 @@
           <button class="btn btn-secondary btn-sm" id="btn-mode-back"><span>タイトルへ</span></button>
         </div>
 
-        <div class="grid-2" id="mode-cards">
-          <div class="choice-card selected" data-mode="arcade">
-            <span class="choice-tag">15 CARS · 3+FINAL STAGES</span>
-            <div class="choice-name">アーケード (ARCADE)</div>
-            <div class="choice-desc">15位からスタートし、3ステージ連続で順位を引き継いで1位を目指す。総合1位で最終ステージ「火山の高原」へ進出！</div>
+        <div class="panel-body">
+          <div class="grid-2" id="mode-cards">
+            <div class="choice-card selected" data-mode="arcade">
+              <span class="choice-tag">15 CARS · 3+FINAL STAGES</span>
+              <div class="choice-name">アーケード (ARCADE)</div>
+              <div class="choice-desc">15位からスタートし、3ステージ連続で順位を引き継いで1位を目指す。総合1位で最終ステージ「火山の高原」へ進出！</div>
+            </div>
+            <div class="choice-card" data-mode="timeattack">
+              <span class="choice-tag">SOLO · 30Hz GHOST</span>
+              <div class="choice-name">タイムアタック (TIME ATTACK)</div>
+              <div class="choice-desc">1台でコース記録に挑戦。自己ベストは30Hz補間ゴーストとして保存され、次走から並走可能！</div>
+            </div>
+            <div class="choice-card" data-mode="practice">
+              <span class="choice-tag">SECTOR DRILL</span>
+              <div class="choice-name">練習 (PRACTICE)</div>
+              <div class="choice-desc">好きなステージと区間（序盤・中盤・終盤）を選んで時間無制限で反復練習。[R]キーで即リスタート。</div>
+            </div>
+            <div class="choice-card" data-mode="versus">
+              <span class="choice-tag">2P SPLIT-SCREEN</span>
+              <div class="choice-name">対戦 (2P 画面分割)</div>
+              <div class="choice-desc">1台のPCで上下2画面分割バトル！ P1: 矢印+Space / P2: WASD+左Shift で直接対決。</div>
+            </div>
           </div>
-          <div class="choice-card" data-mode="timeattack">
-            <span class="choice-tag">SOLO · 30Hz GHOST</span>
-            <div class="choice-name">タイムアタック (TIME ATTACK)</div>
-            <div class="choice-desc">1台でコース記録に挑戦。自己ベストは30Hz補間ゴーストとして保存され、次走から並走可能！</div>
-          </div>
-          <div class="choice-card" data-mode="practice">
-            <span class="choice-tag">SECTOR DRILL</span>
-            <div class="choice-name">練習 (PRACTICE)</div>
-            <div class="choice-desc">好きなステージと区間（序盤・中盤・終盤）を選んで時間無制限で反復練習。[R]キーで即リスタート。</div>
-          </div>
-          <div class="choice-card" data-mode="versus">
-            <span class="choice-tag">2P SPLIT-SCREEN</span>
-            <div class="choice-name">対戦 (2P 画面分割)</div>
-            <div class="choice-desc">1台のPCで上下2画面分割バトル！ P1: 矢印+Space / P2: WASD+左Shift で直接対決。</div>
-          </div>
-        </div>
 
-        <!-- Stage & Sector picker (hidden for Arcade since Arcade starts at Stage 1) -->
-        <div id="stage-select-area" style="margin-top:16px;display:none;">
-          <div style="font-size:12px;font-weight:800;color:#fbbf24;margin-bottom:8px;letter-spacing:0.08em;">STAGE SELECT</div>
-          <div class="grid-4" id="stage-cards"></div>
-          <div id="sector-select-area" style="margin-top:12px;display:none;">
-            <div style="font-size:12px;font-weight:800;color:#94a3b8;margin-bottom:6px;">練習開始区間 (PRACTICE SECTOR)</div>
-            <div class="seg-btns" id="sector-btns" style="max-width:420px;">
-              <button class="seg-btn selected" data-sector="0">序盤 (0%〜)</button>
-              <button class="seg-btn" data-sector="1">中盤 (35%〜)</button>
-              <button class="seg-btn" data-sector="2">終盤 (68%〜)</button>
+          <div id="stage-select-area" style="margin-top:12px;display:none;">
+            <div style="font-size:11.5px;font-weight:800;color:#fbbf24;margin-bottom:6px;letter-spacing:0.08em;">STAGE SELECT</div>
+            <div class="grid-4" id="stage-cards"></div>
+            <div id="sector-select-area" style="margin-top:10px;display:none;">
+              <div style="font-size:11.5px;font-weight:800;color:#94a3b8;margin-bottom:5px;">練習開始区間 (PRACTICE SECTOR)</div>
+              <div class="seg-btns" id="sector-btns" style="max-width:380px;">
+                <button class="seg-btn selected" data-sector="0">序盤 (0%〜)</button>
+                <button class="seg-btn" data-sector="1">中盤 (35%〜)</button>
+                <button class="seg-btn" data-sector="2">終盤 (68%〜)</button>
+              </div>
             </div>
           </div>
         </div>
 
-        <div style="margin-top:18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-          <div style="display:flex;align-items:center;gap:8px;font-size:13px;">
-            <span style="color:#94a3b8;font-weight:700;">AI難度:</span>
-            <div class="seg-btns" id="diff-btns" style="width:260px;">
-              <button class="seg-btn" data-diff="easy">易 (0.88)</button>
-              <button class="seg-btn selected" data-diff="normal">普通 (0.95)</button>
-              <button class="seg-btn" data-diff="hard">難 (1.00)</button>
+        <div class="panel-footer">
+          <div style="display:flex;align-items:center;gap:8px;font-size:12.5px;flex:1;min-width:200px;max-width:320px;">
+            <span style="color:#94a3b8;font-weight:700;white-space:nowrap;">AI難度:</span>
+            <div class="seg-btns" id="diff-btns">
+              <button class="seg-btn" data-diff="easy">易</button>
+              <button class="seg-btn selected" data-diff="normal">普通</button>
+              <button class="seg-btn" data-diff="hard">難</button>
             </div>
           </div>
           <button class="btn btn-primary" id="btn-mode-next"><span>車両選択へ →</span></button>
@@ -199,69 +196,75 @@
       </div>
     </div>
 
-    <!-- ==================== VEHICLE & SETUP SELECT ==================== -->
-    <div class="screen scrim-dark" id="screen-car">
-      <div class="panel">
+    <!-- ==================== VEHICLE & SETUP SELECT (CLEAR 3D SHOWROOM!) ==================== -->
+    <div class="screen scrim-showcase" id="screen-car">
+      <div class="showcase-badge">
+        <div class="showcase-badge-name" id="showcase-car-name">コメット R4 · 4WD</div>
+        <div class="showcase-badge-sub" id="showcase-car-role">初心者向け・抜群の安定性</div>
+      </div>
+
+      <div class="panel panel-showcase">
         <div class="panel-header">
           <div>
             <div class="panel-title">VEHICLE &amp; SETUP</div>
             <div class="panel-subtitle" id="car-stage-hint">車両・タイヤ・サスペンション・ギア比・AT/MTを選択</div>
           </div>
-          <button class="btn btn-secondary btn-sm" id="btn-car-back"><span>戻る</span></button>
-        </div>
-
-        <div class="grid-4" id="car-cards"></div>
-
-        <div class="setup-grid">
-          <div class="setup-group">
-            <h4>タイヤ (TIRES)</h4>
-            <div class="seg-btns" id="setup-tire">
-              <button class="seg-btn" data-val="tarmac">舗装</button>
-              <button class="seg-btn selected" data-val="gravel">未舗装</button>
-              <button class="seg-btn" data-val="snow">雪</button>
-            </div>
-            <div class="setup-hint" id="hint-tire"></div>
-          </div>
-          <div class="setup-group">
-            <h4>サスペンション (SUSP)</h4>
-            <div class="seg-btns" id="setup-susp">
-              <button class="seg-btn" data-val="soft">柔</button>
-              <button class="seg-btn selected" data-val="medium">中</button>
-              <button class="seg-btn" data-val="hard">硬</button>
-            </div>
-            <div class="setup-hint" id="hint-susp"></div>
-          </div>
-          <div class="setup-group">
-            <h4>ギア比 (GEAR RATIO)</h4>
-            <div class="seg-btns" id="setup-gear">
-              <button class="seg-btn" data-val="accel">加速型</button>
-              <button class="seg-btn selected" data-val="standard">標準</button>
-              <button class="seg-btn" data-val="top">最高速</button>
-            </div>
-            <div class="setup-hint" id="hint-gear"></div>
-          </div>
-          <div class="setup-group">
-            <h4>トランスミッション</h4>
-            <div class="seg-btns" id="setup-trans">
-              <button class="seg-btn selected" data-val="AT">AT (自動)</button>
-              <button class="seg-btn" data-val="MT">MT (X/Z)</button>
-            </div>
-            <div class="setup-hint" id="hint-trans">自動変速で運転に集中</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-secondary btn-sm" id="btn-car-back"><span>戻る</span></button>
+            <button class="btn btn-primary btn-sm" id="btn-race-start"><span>RACE START!</span></button>
           </div>
         </div>
 
-        <div style="margin-top:16px;display:flex;justify-content:flex-end;gap:12px;">
-          <button class="btn btn-primary" id="btn-race-start"><span>RACE START!</span></button>
+        <div class="panel-body">
+          <div class="grid-4" id="car-cards"></div>
+
+          <div class="setup-grid">
+            <div class="setup-group">
+              <h4>タイヤ (TIRES)</h4>
+              <div class="seg-btns" id="setup-tire">
+                <button class="seg-btn" data-val="tarmac">舗装</button>
+                <button class="seg-btn selected" data-val="gravel">未舗装</button>
+                <button class="seg-btn" data-val="snow">雪</button>
+              </div>
+              <div class="setup-hint" id="hint-tire"></div>
+            </div>
+            <div class="setup-group">
+              <h4>サスペンション (SUSP)</h4>
+              <div class="seg-btns" id="setup-susp">
+                <button class="seg-btn" data-val="soft">柔</button>
+                <button class="seg-btn selected" data-val="medium">中</button>
+                <button class="seg-btn" data-val="hard">硬</button>
+              </div>
+              <div class="setup-hint" id="hint-susp"></div>
+            </div>
+            <div class="setup-group">
+              <h4>ギア比 (GEAR)</h4>
+              <div class="seg-btns" id="setup-gear">
+                <button class="seg-btn" data-val="accel">加速</button>
+                <button class="seg-btn selected" data-val="standard">標準</button>
+                <button class="seg-btn" data-val="top">最高速</button>
+              </div>
+              <div class="setup-hint" id="hint-gear"></div>
+            </div>
+            <div class="setup-group">
+              <h4>シフト (AT / MT)</h4>
+              <div class="seg-btns" id="setup-trans">
+                <button class="seg-btn selected" data-val="AT">AT</button>
+                <button class="seg-btn" data-val="MT">MT (X/Z)</button>
+              </div>
+              <div class="setup-hint" id="hint-trans">自動変速で運転に集中</div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
 
     <!-- ==================== CONTINUE SCREEN (TIME OVER) ==================== -->
     <div class="screen scrim-dark" id="screen-continue">
-      <div class="title-card" style="max-width:520px;">
+      <div class="title-card" style="max-width:500px;">
         <div class="brand-kicker" style="color:#f87171;">TIME OVER</div>
-        <div class="brand-title" style="font-size:52px;">CONTINUE?</div>
-        <div id="continue-countdown" style="font-size:68px;font-weight:900;color:#fde047;margin:10px 0;">9</div>
+        <div class="brand-title" style="font-size:clamp(34px, 7vw, 52px);">CONTINUE?</div>
+        <div id="continue-countdown" style="font-size:60px;font-weight:900;color:#fde047;margin:8px 0;">9</div>
         <div class="btn-row">
           <button class="btn btn-primary" id="btn-do-continue"><span>コンティニュー (+40s)</span></button>
           <button class="btn btn-secondary" id="btn-give-up"><span>タイトルへ戻る</span></button>
@@ -271,32 +274,33 @@
 
     <!-- ==================== STAGE / OVERALL RESULT ==================== -->
     <div class="screen scrim-dark" id="screen-result">
-      <div class="panel" style="max-width:680px;">
+      <div class="panel" style="max-width:660px;">
         <div class="panel-header">
           <div>
             <div class="panel-title" id="res-title">STAGE CLEAR!</div>
             <div class="panel-subtitle" id="res-subtitle">STAGE 1: 赤土の峡谷</div>
           </div>
         </div>
-        <div id="res-body" style="font-size:15px;line-height:1.8;"></div>
 
-        <!-- Ranking Registration Form (shown on finish of Time Attack or Arcade final) -->
-        <div id="res-rank-form" style="display:none;margin-top:14px;padding-top:14px;border-top:1px solid rgba(148,163,184,0.25);">
-          <div style="font-size:13px;font-weight:800;color:#fbbf24;margin-bottom:6px;">ランキング登録 (NAME ENTRY)</div>
-          <div style="display:flex;gap:8px;align-items:center;">
-            <input id="rank-name-input" type="text" maxlength="10" value="ACE" style="background:#0f172a;border:2px solid #f59e0b;color:#fff;padding:8px 12px;font-size:16px;font-weight:900;width:180px;text-transform:uppercase;" />
-            <button class="btn btn-primary btn-sm" id="btn-save-rank"><span>記録を登録</span></button>
-            <span id="rank-saved-msg" style="font-size:12px;color:#4ade80;font-weight:700;"></span>
+        <div class="panel-body">
+          <div id="res-body" style="font-size:15px;line-height:1.8;"></div>
+          <div id="res-rank-form" style="display:none;margin-top:14px;padding-top:12px;border-top:1px solid rgba(148,163,184,0.25);">
+            <div style="font-size:13px;font-weight:800;color:#fbbf24;margin-bottom:6px;">ランキング登録 (NAME ENTRY)</div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+              <input id="rank-name-input" type="text" maxlength="10" value="ACE" style="background:#0f172a;border:2px solid #f59e0b;color:#fff;padding:7px 10px;font-size:15px;font-weight:900;width:150px;max-width:100%;text-transform:uppercase;" />
+              <button class="btn btn-primary btn-sm" id="btn-save-rank"><span>記録を登録</span></button>
+              <span id="rank-saved-msg" style="font-size:12px;color:#4ade80;font-weight:700;"></span>
+            </div>
           </div>
         </div>
 
-        <div class="btn-row" style="margin-top:20px;justify-content:flex-end;" id="res-actions"></div>
+        <div class="panel-footer" style="justify-content:flex-end;" id="res-actions"></div>
       </div>
     </div>
 
     <!-- ==================== RANKINGS SCREEN ==================== -->
     <div class="screen scrim-dark" id="screen-rankings">
-      <div class="panel" style="max-width:780px;">
+      <div class="panel" style="max-width:760px;">
         <div class="panel-header">
           <div>
             <div class="panel-title">LEADERBOARD</div>
@@ -308,13 +312,13 @@
           <button class="tab-btn active" data-cat="standard">標準ルール (STANDARD)</button>
           <button class="tab-btn" data-cat="assisted">緩和・アシスト枠 (ASSISTED)</button>
         </div>
-        <div id="rank-table-wrap"></div>
+        <div class="panel-body" id="rank-table-wrap"></div>
       </div>
     </div>
 
     <!-- ==================== PAUSE / OPTIONS / LIVE DATA TUNING ==================== -->
     <div class="screen scrim-dark" id="screen-options">
-      <div class="panel" style="max-width:740px;">
+      <div class="panel" style="max-width:720px;">
         <div class="panel-header">
           <div>
             <div class="panel-title" id="opt-title">PAUSE / OPTIONS</div>
@@ -330,67 +334,69 @@
           <button class="tab-btn" data-tab="tuning">物理データ調整 (LIVE)</button>
         </div>
 
-        <div id="opt-pane-assist">
-          <div class="opt-row">
-            <label>ステアリング / カウンター補助</label>
-            <select id="opt-steer-assist">
-              <option value="off">OFF (上級者)</option>
-              <option value="low" selected>標準 (中級者)</option>
-              <option value="high">強 (初心者)</option>
-            </select>
+        <div class="panel-body">
+          <div id="opt-pane-assist">
+            <div class="opt-row">
+              <label>ステアリング / カウンター補助</label>
+              <select id="opt-steer-assist">
+                <option value="off">OFF (上級者)</option>
+                <option value="low" selected>標準 (中級者)</option>
+                <option value="high">強 (初心者)</option>
+              </select>
+            </div>
+            <div class="opt-row">
+              <label>自動ブレーキ補助</label>
+              <input type="checkbox" id="opt-auto-brake" />
+            </div>
+            <div class="opt-row">
+              <label>制限時間の緩和 (+30% / ランキング別枠)</label>
+              <input type="checkbox" id="opt-relax-time" />
+            </div>
+            <div class="opt-row">
+              <label>画面揺れ (CAMERA SHAKE)</label>
+              <input type="checkbox" id="opt-cam-shake" checked />
+            </div>
+            <div class="opt-row">
+              <label>スピード演出 / モーションブラー</label>
+              <input type="checkbox" id="opt-motion-blur" checked />
+            </div>
+            <div class="opt-row">
+              <label>ハンドル遊び (デッドゾーン)</label>
+              <input type="range" id="opt-deadzone" min="0" max="0.3" step="0.02" value="0.08" />
+            </div>
           </div>
-          <div class="opt-row">
-            <label>自動ブレーキ補助</label>
-            <input type="checkbox" id="opt-auto-brake" />
+
+          <div id="opt-pane-audio" style="display:none;">
+            <div class="opt-row">
+              <label>BGM 音量</label>
+              <input type="range" id="opt-vol-bgm" min="0" max="1" step="0.05" value="0.42" />
+            </div>
+            <div class="opt-row">
+              <label>効果音・エンジン音量</label>
+              <input type="range" id="opt-vol-sfx" min="0" max="1" step="0.05" value="0.72" />
+            </div>
+            <div class="opt-row">
+              <label>コドライバー音声 (日本語読み上げ)</label>
+              <input type="range" id="opt-vol-voice" min="0" max="1" step="0.05" value="0.85" />
+            </div>
           </div>
-          <div class="opt-row">
-            <label>制限時間の緩和 (+30% / ランキング別枠)</label>
-            <input type="checkbox" id="opt-relax-time" />
+
+          <div id="opt-pane-controls" style="display:none;">
+            <div style="font-size:12px;color:#94a3b8;margin-bottom:8px;">変更したい項目をクリックして新しいキーを押してください（ゲームパッドは接続すると自動認識）</div>
+            <div id="keymap-list"></div>
+            <div style="margin-top:10px;">
+              <button class="btn btn-secondary btn-sm" id="btn-reset-keys"><span>初期設定に戻す</span></button>
+            </div>
           </div>
-          <div class="opt-row">
-            <label>画面揺れ (CAMERA SHAKE)</label>
-            <input type="checkbox" id="opt-cam-shake" checked />
-          </div>
-          <div class="opt-row">
-            <label>スピード演出 / モーションブラー</label>
-            <input type="checkbox" id="opt-motion-blur" checked />
-          </div>
-          <div class="opt-row">
-            <label>ハンドル遊び (デッドゾーン)</label>
-            <input type="range" id="opt-deadzone" min="0" max="0.3" step="0.02" value="0.08" />
+
+          <div id="opt-pane-tuning" style="display:none;">
+            <div style="font-size:12px;color:#fcd34d;margin-bottom:8px;">仕様12: 路面・車両の物理パラメータをリアルタイムに書き換えて走行検証できます</div>
+            <div id="live-tuning-list"></div>
           </div>
         </div>
 
-        <div id="opt-pane-audio" style="display:none;">
-          <div class="opt-row">
-            <label>BGM 音量</label>
-            <input type="range" id="opt-vol-bgm" min="0" max="1" step="0.05" value="0.42" />
-          </div>
-          <div class="opt-row">
-            <label>効果音・エンジン音量</label>
-            <input type="range" id="opt-vol-sfx" min="0" max="1" step="0.05" value="0.72" />
-          </div>
-          <div class="opt-row">
-            <label>コドライバー音声 (日本語読み上げ)</label>
-            <input type="range" id="opt-vol-voice" min="0" max="1" step="0.05" value="0.85" />
-          </div>
-        </div>
-
-        <div id="opt-pane-controls" style="display:none;">
-          <div style="font-size:12px;color:#94a3b8;margin-bottom:8px;">変更したい項目をクリックして新しいキーを押してください（ゲームパッドは接続すると自動認識）</div>
-          <div id="keymap-list"></div>
-          <div style="margin-top:10px;">
-            <button class="btn btn-secondary btn-sm" id="btn-reset-keys"><span>初期設定に戻す</span></button>
-          </div>
-        </div>
-
-        <div id="opt-pane-tuning" style="display:none;">
-          <div style="font-size:12px;color:#fcd34d;margin-bottom:8px;">仕様12: 路面・車両の物理パラメータをリアルタイムに書き換えて走行検証できます</div>
-          <div id="live-tuning-list"></div>
-        </div>
-
-        <div id="pause-race-actions" style="display:none;margin-top:16px;padding-top:14px;border-top:1px solid rgba(148,163,184,0.22);justify-content:space-between;" class="btn-row">
-          <button class="btn btn-secondary btn-sm" id="btn-pause-restart"><span>ステージをやり直す [R]</span></button>
+        <div id="pause-race-actions" class="panel-footer" style="display:none;">
+          <button class="btn btn-secondary btn-sm" id="btn-pause-restart"><span>やり直す [R]</span></button>
           <button class="btn btn-danger btn-sm" id="btn-pause-quit"><span>タイトルへ戻る</span></button>
         </div>
       </div>
